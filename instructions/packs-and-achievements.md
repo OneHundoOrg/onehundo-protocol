@@ -42,6 +42,7 @@ The manifest identifies the game release, supported runtime profiles, matchers, 
   - `executable`: Game/recomp executable filename or relative suffix (e.g., `bbport.exe`, `soh.appimage`).
   - `app_id`: Launcher/store/recomp/emulator application ID (e.g., Playnite, LaunchBox, Steam, Flatpak, Android package ID).
   - `save_path_glob`: Relative or OS-scoped save file glob pattern identifying fractured forks or launcher save directories.
+  - **Launcher scope on `executable`:** an `executable` matcher that sets `launcher` names that launcher's own binary (e.g. OpenGOAL's `gk` with `launcher: "opengoal"`) and matches only queries that carry the same launcher; a query without a launcher never matches it. Name such binaries exactly (`gk`, `gk.exe`), never with a broad glob like `*gk*`, which also matches unrelated system processes (`pkgkitd`). Other matcher types keep `launcher` as an optional filter.
 - **`profiles`**: Object of runtime profiles supported by this pack:
   - `memory`: Memory arena configuration, region definitions, memory offsets, and optional `retroarch` network command hints (`use_network_cmd`, `core_name`, `content_crc`, `poll_interval_ms`).
   - `semantic`: Semantic event schemas, stat definitions, target thresholds.
