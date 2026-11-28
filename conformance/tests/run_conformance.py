@@ -169,6 +169,10 @@ def check_markdown_links() -> None:
             if target.startswith(("http://", "https://", "mailto:")):
                 continue
             resolved = (mf.parent / target).resolve()
+            # Pointers to the workspace guidance (`../AGENTS.md`) leave the repo and
+            # can't be checked from a standalone checkout such as CI.
+            if not resolved.is_relative_to(ROOT):
+                continue
             assert resolved.exists(), f"{mf}: broken markdown link -> {target}"
     print(f"[OK] Verified markdown links across {len(md_files)} files")
 

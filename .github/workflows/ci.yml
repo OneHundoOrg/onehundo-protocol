@@ -1,48 +1,78 @@
+# Header, reference SDK (plain + sanitizers), validator and conformance checks.
+# Commands mirror AGENTS.md "Verify".
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   c-sdk:
-    runs-on: ubuntu-latest
+    name: C header and reference SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - name: Verify strict C99 header compilation
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Strict C99 and C++ header checks
         run: |
-          echo '#include "onehundo/onehundo.h"' | gcc -x c -std=c99 -Wall -Wextra -Werror -pedantic -Iinclude -c - -o /dev/null
-          echo '#include "onehundo/onehundo.h"' | g++ -x c++ -Wall -Wextra -Werror -pedantic -Iinclude -c - -o /dev/null
-      - name: Build & test reference SDK (default)
+          gcc -x c -std=c99 -Wall -Wextra -Werror -pedantic include/onehundo/onehundo.h -fsyntax-only
+          g++ -x c++ -Wall -Wextra -Werror -pedantic include/onehundo/onehundo.h -fsyntax-only
+
+      - name: Build and test reference SDK
         run: |
           cmake -B build -S .
           cmake --build build
           ctest --test-dir build --output-on-failure
           ./build/bbport_semantic_example
-      - name: Build & test with ASan/UBSan
+
+      - name: Build and test with ASan/UBSan
         run: |
           cmake -B build-asan -S . -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g"
           cmake --build build-asan
           ctest --test-dir build-asan --output-on-failure
-      - name: Build & test with TSan
+
+      - name: Build and test with TSan
         run: |
           cmake -B build-tsan -S . -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -g"
           cmake --build build-tsan
           ctest --test-dir build-tsan --output-on-failure
 
   validator-and-conformance:
-    runs-on: ubuntu-latest
+    name: Validator and conformance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # dtolnay/rust-toolchain publishes no version tags; this pins its master branch.
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+          components: clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: tools/onehundo-validate
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # zstd: snapshot fixtures; PyYAML: OpenAPI checks in run_conformance.py.
       - name: Install zstd and PyYAML
-        run: |
-          sudo apt-get update && sudo apt-get install -y zstd python3-yaml
-      - name: Run Rust validator tests & clippy
-        run: |
-          cargo test --manifest-path tools/onehundo-validate/Cargo.toml
-          cargo clippy --manifest-path tools/onehundo-validate/Cargo.toml --all-targets -- -D warnings
-      - name: Run Python conformance suite
-        run: |
-          python3 conformance/tests/run_conformance.py
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zstd python3-yaml
+
+      - name: Validator tests
+        run: cargo test --locked --manifest-path tools/onehundo-validate/Cargo.toml
+
+      - name: Validator clippy
+        run: cargo clippy --locked --manifest-path tools/onehundo-validate/Cargo.toml --all-targets -- -D warnings
+
+      - name: Conformance suite
+        run: python3 conformance/tests/run_conformance.py
