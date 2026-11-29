@@ -90,7 +90,8 @@
       "$ref": "#/$defs/wasm_sandbox_metadata"
     },
     "signature": {
-      "$ref": "#/$defs/signature_block"
+      "$ref": "#/$defs/signature_block",
+      "description": "Optional Ed25519 publisher signature. Absent = unsigned (local/draft packs stay loadable as LOCAL). See instructions/packs-and-achievements.md section 5 for the signing input."
     }
   },
   "$defs": {
@@ -430,25 +431,39 @@
     "signature_block": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["algorithm", "key_id", "signature_base64", "signed_at"],
+      "description": "Ed25519 signature over 'onehundo:pack:v1' || 0x00 || RFC 8785 (JCS) of {\"entries\": {<path>: <sha256 hex>} for every archive file except manifest.json, \"manifest\": manifest.json without 'signature', \"signature\": this object without 'sig'}. Verifiers MUST use strict Ed25519 verification (reject S >= L, non-canonical encodings, small-order keys and R).",
+      "required": ["alg", "key_id", "signer_public_key", "canonicalization", "signed_at", "sig"],
       "properties": {
-        "algorithm": {
+        "alg": {
           "type": "string",
-          "enum": ["ed25519"]
+          "const": "ed25519",
+          "description": "Signature algorithm (RFC 8032 Ed25519, pure, no prehash, no context)."
         },
         "key_id": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 128
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "description": "Publisher label for the signing key. Trust is decided by signer_public_key matching a keyring entry with the same key_id, never by key_id alone."
         },
-        "signature_base64": {
+        "signer_public_key": {
           "type": "string",
-          "minLength": 16,
-          "maxLength": 512
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "32-byte Ed25519 public key, lowercase hex."
+        },
+        "canonicalization": {
+          "type": "string",
+          "const": "rfc8785-jcs",
+          "description": "JSON Canonicalization Scheme (RFC 8785) applied to the signing object."
         },
         "signed_at": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "maxLength": 64,
+          "description": "RFC 3339 UTC time the publisher signed the pack. Covered by the signature; informational only."
+        },
+        "sig": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$",
+          "description": "64-byte Ed25519 signature (R || S), lowercase hex."
         }
       }
     }

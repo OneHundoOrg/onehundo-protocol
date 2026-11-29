@@ -219,6 +219,48 @@ components:
       type: string
       enum: [LOCAL, VERIFIED_INTEGRATION, COMPETITIVE]
 
+    TrustClassification:
+      type: string
+      enum: [TRUSTED, SELF_REPORTED]
+      description: >-
+        Derived two-way label, not a fifth dimension (instructions/server-and-ecosystem.md section 4).
+        On a request it is the daemon's advisory value; the platform re-derives it and never upgrades
+        SELF_REPORTED. It never changes trust_tier, evidence_class or verification_state.
+
+    SourceKind:
+      type: string
+      enum: [LIVE_RUNTIME, FILE_IMPORT, MANUAL]
+
+    PackVerificationStatus:
+      type: string
+      enum: [VERIFIED_TRUSTED_KEY, VERIFIED_UNKNOWN_KEY, UNSIGNED, INVALID_SIGNATURE]
+
+    EventProvenance:
+      type: object
+      additionalProperties: false
+      required:
+        - source_kind
+      properties:
+        source_kind:
+          $ref: '#/components/schemas/SourceKind'
+        pack_id:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{2,127}$'
+        pack_version:
+          type: string
+          maxLength: 64
+        pack_sha256:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        pack_verification:
+          $ref: '#/components/schemas/PackVerificationStatus'
+        pack_key_id:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'
+        pack_key_fingerprint:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+
     EvidenceClass:
       type: string
       enum:
@@ -363,6 +405,10 @@ components:
           $ref: '#/components/schemas/EvidenceClass'
         verification_state:
           $ref: '#/components/schemas/VerificationState'
+        trust_classification:
+          $ref: '#/components/schemas/TrustClassification'
+        provenance:
+          $ref: '#/components/schemas/EventProvenance'
 
     SyncEventsRequest:
       type: object
@@ -399,6 +445,8 @@ components:
           $ref: '#/components/schemas/AcceptanceStatus'
         verification_state:
           $ref: '#/components/schemas/VerificationState'
+        trust_classification:
+          $ref: '#/components/schemas/TrustClassification'
         rejection_reason:
           type:
             - string
@@ -449,6 +497,8 @@ components:
           $ref: '#/components/schemas/EvidenceClass'
         verification_state:
           $ref: '#/components/schemas/VerificationState'
+        trust_classification:
+          $ref: '#/components/schemas/TrustClassification'
 
     GameProgressionResponse:
       type: object

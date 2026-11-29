@@ -615,12 +615,44 @@ pub fn validate_manifest(val: &JsonValue, archive_entries: Option<&BTreeMap<Stri
         let s_obj = sig
             .as_object()
             .ok_or_else(|| "manifest.signature must be an object".to_string())?;
-        req_enum(s_obj, "algorithm", &["ed25519"], "manifest.signature")?;
-        req_str(s_obj, "key_id", "manifest.signature")?;
-        req_str(s_obj, "signature_base64", "manifest.signature")?;
-        req_str(s_obj, "signed_at", "manifest.signature")?;
+        validate_signature_block(s_obj)?;
     }
 
+    Ok(())
+}
+
+fn is_lower_hex(s: &str, len: usize) -> bool {
+    s.len() == len && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Structural checks for `manifest.signature` (`signature_block` in `manifest.schema.json`).
+/// Cryptographic verification is the consumer's job (see `instructions/packs-and-achievements.md` §5);
+/// this tool has no crypto dependency.
+fn validate_signature_block(s_obj: &BTreeMap<String, JsonValue>) -> Result<(), String> {
+    const CTX: &str = "manifest.signature";
+    const FIELDS: &[&str] = &["alg", "key_id", "signer_public_key", "canonicalization", "signed_at", "sig"];
+    if let Some(unknown) = s_obj.keys().find(|k| !FIELDS.contains(&k.as_str())) {
+        return Err(format!("{}: unknown field '{}'", CTX, unknown));
+    }
+    req_enum(s_obj, "alg", &["ed25519"], CTX)?;
+    req_enum(s_obj, "canonicalization", &["rfc8785-jcs"], CTX)?;
+    let key_id = req_str(s_obj, "key_id", CTX)?;
+    let key_id_ok = key_id.len() <= 128
+        && key_id.as_bytes()[0].is_ascii_alphanumeric()
+        && key_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'));
+    if !key_id_ok {
+        return Err(format!("{}: invalid key_id '{}'", CTX, key_id));
+    }
+    if !is_lower_hex(req_str(s_obj, "signer_public_key", CTX)?, 64) {
+        return Err(format!("{}: signer_public_key must be 64 lowercase hex chars (32 bytes)", CTX));
+    }
+    if !is_lower_hex(req_str(s_obj, "sig", CTX)?, 128) {
+        return Err(format!("{}: sig must be 128 lowercase hex chars (64 bytes)", CTX));
+    }
+    let signed_at = req_str(s_obj, "signed_at", CTX)?;
+    check_max_len(signed_at, 64, CTX)?;
     Ok(())
 }
 
@@ -886,6 +918,10 @@ pub fn validate_observation_json_str(content: &str) -> Result<usize, String> {
                 "{}: verification_state VERIFIED requires evidence_class PLATFORM_CONFIRMED (got {})",
                 ctx, evidence
             ));
+        }
+        // Plane C evidence is never TRUSTED (server-and-ecosystem.md §4).
+        if obj.contains_key("trust_classification") {
+            req_enum(obj, "trust_classification", &["SELF_REPORTED"], &ctx)?;
         }
     }
     Ok(records.len())

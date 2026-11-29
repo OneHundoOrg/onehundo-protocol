@@ -53,3 +53,36 @@ To maintain strong decoupling between network ingestion and verification policy:
 - All batch sync requests carry a unique `client_batch_id` (UUID).
 - Individual events inside the batch maintain their `producer_id + session_id + sequence_number` composite key.
 - Re-transmitting an already acknowledged batch returns `receipt_status: DUPLICATE` with the existing acceptance results.
+
+---
+
+## 4. Trust Classification (`TRUSTED` vs. `SELF_REPORTED`)
+
+`trust_classification` is a derived, two-way label (`common/dimensions.schema.json`, OpenAPI `TrustClassification`). It is not a fifth dimension: it never sets or changes `progression_mode`, `trust_tier`, `evidence_class` or `verification_state`, and those keep their own meaning.
+
+### 4.1 Provenance
+
+The daemon attaches `provenance` (OpenAPI `EventProvenance`) to every synced event:
+
+- `source_kind`: `LIVE_RUNTIME` (Plane A memory evaluation or Plane B semantic events from a running game), `FILE_IMPORT` (Plane C save, trophy or export files read from disk, e.g. Longshot `progress.sav`, `trophies.jsonl`), `MANUAL` (records handed to the daemon by a person or tool).
+- When a pack was matched: `pack_id`, `pack_version`, `pack_sha256` (archive digest), `pack_verification` (§4.2 of `packs-and-achievements.md`), and `pack_key_id` / `pack_key_fingerprint` when the pack carries a signature whose key decodes.
+
+### 4.2 Daemon rule
+
+An event is `TRUSTED` only when **all** hold; otherwise it is `SELF_REPORTED`:
+
+1. `source_kind` is `LIVE_RUNTIME` and `event_kind` is not `OBSERVATION_IMPORT`;
+2. `evidence_class` is `DIRECT_INTEGRATION_EVENT` or `RUNTIME_OBSERVED`;
+3. the matched pack's verification is `VERIFIED_TRUSTED_KEY`;
+4. the event belongs to a known session with no fair-play violation (save-state load, cheat toggle, debug override, excessive `FRAME_GAP`), whatever its `trust_tier`;
+5. `verification_state` is not `REJECTED`.
+
+Plane C records are always `SELF_REPORTED` (`observation-record.schema.json` allows only that value). Rows journaled before this rule existed have no provenance and are `SELF_REPORTED`.
+
+### 4.3 Platform rule
+
+The daemon runs on the player's machine, so its value is advisory. The platform stores the claim as sent and derives its own value: `TRUSTED` only when the daemon sent `TRUSTED`, rules 1, 2 and 5 hold, the event is `ACCEPTED`, `provenance.pack_id` and `provenance.pack_sha256` equal a server-registered pack for that `canonical_game_id`, and the platform's own verification of that pack's signature (registered manifest + entry digests, platform keyring) is `VERIFIED_TRUSTED_KEY`. The platform never upgrades `SELF_REPORTED`. `SyncEventResult.trust_classification` and `AchievementProgressionEntry.trust_classification` carry the platform's value.
+
+### 4.4 Conformance
+
+`conformance/fixtures/trust/classification-cases.json` lists inputs with the expected daemon and platform values; `conformance/tests/trust_classification.py` is the reference and `run_conformance.py` checks it. `conformance/fixtures/sync/trust-envelopes.json` holds request bodies with `trust_classification` and `provenance`, checked against the OpenAPI envelope.

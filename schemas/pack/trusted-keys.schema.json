@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.onehundo.org/v0.1.0/pack/trusted-keys.schema.json",
+  "title": "OneHundo Pack Publisher Keyring",
+  "description": "Trusted Ed25519 publisher keys a client uses to classify signed .onehundo packs. A pack whose signature verifies and whose signer_public_key and key_id both match one entry is verified with a trusted key; a valid signature from any other key is verified with an unknown key. The keyring never changes trust_tier, evidence_class or verification_state of events.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["keyring_version", "keys"],
+  "properties": {
+    "keyring_version": {
+      "type": "string",
+      "const": "0.1.0",
+      "description": "Provisional keyring schema version."
+    },
+    "keys": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/$defs/trusted_key"
+      }
+    }
+  },
+  "$defs": {
+    "trusted_key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key_id", "public_key", "publisher"],
+      "properties": {
+        "key_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "description": "Must equal the signature block's key_id."
+        },
+        "public_key": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "32-byte Ed25519 public key, lowercase hex. Must equal the signature block's signer_public_key."
+        },
+        "publisher": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Display name of the publisher that holds the private key."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    }
+  }
+}

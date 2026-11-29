@@ -203,6 +203,17 @@ mod tests {
     }
 
     #[test]
+    fn rejects_duplicate_entry_names() {
+        let zip = build_test_zip(&[
+            ("manifest.json", VALID_MANIFEST.as_bytes(), 0o100644 << 16, 0),
+            ("rules/save.json", b"{}", 0o100644 << 16, 0),
+            ("rules/save.json", b"[]", 0o100644 << 16, 0),
+        ]);
+        let err = validate_pack_bytes(&zip).unwrap_err();
+        assert!(err.contains("duplicate"), "unexpected err: {}", err);
+    }
+
+    #[test]
     fn rejects_disallowed_executable_extension() {
         let zip = build_test_zip(&[
             ("manifest.json", VALID_MANIFEST.as_bytes(), 0o100644 << 16, 0),
@@ -319,6 +330,53 @@ mod tests {
         let authors: Vec<String> = (0..33).map(|i| format!("\"a{}\"", i)).collect();
         let crowd = manifest_with(r#""title": "Bloodborne (PC Port)","#, &format!(r#""title": "Bloodborne (PC Port)", "authors": [{}],"#, authors.join(",")));
         assert!(manifest_err(&crowd).contains("maxItems"));
+    }
+
+    fn signed_manifest(signature: &str) -> String {
+        manifest_with(
+            r#""title": "Bloodborne (PC Port)","#,
+            &format!(r#""title": "Bloodborne (PC Port)", "signature": {},"#, signature),
+        )
+    }
+
+    fn signature_block(alg: &str, canon: &str, key: &str, sig: &str) -> String {
+        format!(
+            r#"{{"alg": "{}", "key_id": "onehundo-test-1", "signer_public_key": "{}", "canonicalization": "{}", "signed_at": "2026-11-29T00:00:00Z", "sig": "{}"}}"#,
+            alg, key, canon, sig
+        )
+    }
+
+    #[test]
+    fn manifest_signature_block_is_structurally_checked() {
+        let key = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+        let sig = "ab".repeat(64);
+        let ok = signed_manifest(&signature_block("ed25519", "rfc8785-jcs", key, &sig));
+        validate_manifest(&parse_json(&ok).unwrap(), None).expect("well-formed signature block");
+
+        let cases = [
+            (signature_block("rsa", "rfc8785-jcs", key, &sig), "alg"),
+            (signature_block("ed25519", "none", key, &sig), "canonicalization"),
+            (signature_block("ed25519", "rfc8785-jcs", &key[..62], &sig), "signer_public_key"),
+            (signature_block("ed25519", "rfc8785-jcs", &key.to_uppercase(), &sig), "signer_public_key"),
+            (signature_block("ed25519", "rfc8785-jcs", key, &sig[..126]), "sig"),
+            (signature_block("ed25519", "rfc8785-jcs", key, &"zz".repeat(64)), "sig"),
+        ];
+        for (block, needle) in cases {
+            let err = manifest_err(&signed_manifest(&block));
+            assert!(err.contains(needle), "{} -> {}", needle, err);
+        }
+        let legacy = signed_manifest(r#"{"algorithm": "ed25519", "key_id": "k", "signature_base64": "AAAAAAAAAAAAAAAAAAAA", "signed_at": "2026-11-29T00:00:00Z"}"#);
+        assert!(manifest_err(&legacy).contains("unknown field"));
+    }
+
+    #[test]
+    fn plane_c_records_are_only_self_reported() {
+        let base = observation("LOCAL", "LOCALLY_OBSERVED", "UNVERIFIED");
+        let ok = base.replacen("\"verification_state\"", "\"trust_classification\":\"SELF_REPORTED\",\"verification_state\"", 1);
+        validate_observation_json_str(&ok).expect("SELF_REPORTED Plane C record");
+        let bad = base.replacen("\"verification_state\"", "\"trust_classification\":\"TRUSTED\",\"verification_state\"", 1);
+        let err = validate_observation_json_str(&bad).unwrap_err();
+        assert!(err.contains("trust_classification"), "{}", err);
     }
 
     #[test]

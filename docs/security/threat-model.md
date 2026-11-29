@@ -48,6 +48,8 @@ Pack archives (`.onehundo`) are distributed over public networks and may be crea
    - Single-entry maximum uncompressed size is capped at 64 MiB; total archive uncompressed size is capped at 256 MiB.
 4. **File Whitelisting:**
    - Only approved extensions (`.json`, `.png`, `.jpg`, `.webp`, `.wasm`, `.sig`, `.md`) are permitted inside packs. Executables (`.exe`, `.so`, `.dll`, `.bat`, `.sh`) are rejected.
+5. **Publisher Signatures (authenticity):**
+   - An optional Ed25519 `signature` covers the manifest and the SHA-256 of every other archive file (RFC 8785 JCS, domain prefix `onehundo:pack:v1\0`; `instructions/packs-and-achievements.md` §4). Clients verify strictly and report `VERIFIED_TRUSTED_KEY`, `VERIFIED_UNKNOWN_KEY`, `UNSIGNED` or `INVALID_SIGNATURE`. Signatures prove integrity and publisher; they never relax the archive checks above or raise an event's trust tier.
 
 ---
 

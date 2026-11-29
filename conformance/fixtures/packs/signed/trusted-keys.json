@@ -1,0 +1,11 @@
+{
+  "keyring_version": "0.1.0",
+  "keys": [
+    {
+      "key_id": "onehundo-conformance-rfc8032-test1",
+      "public_key": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+      "publisher": "OneHundo conformance",
+      "note": "RFC 8032 section 7.1 TEST 1 public key. Its secret is published; test use only, never trust in production."
+    }
+  ]
+}

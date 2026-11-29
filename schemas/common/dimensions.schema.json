@@ -79,6 +79,69 @@
         "REJECTED"
       ],
       "description": "Platform verification acceptance outcome (distinct from receipt_status)."
+    },
+    "trust_classification": {
+      "type": "string",
+      "enum": [
+        "TRUSTED",
+        "SELF_REPORTED"
+      ],
+      "description": "Derived two-way label, not a fifth dimension: TRUSTED only for live runtime evidence (DIRECT_INTEGRATION_EVENT or RUNTIME_OBSERVED, never OBSERVATION_IMPORT) from a pack verified with a trusted publisher key, in a session with no fair-play violation and not REJECTED; everything else is SELF_REPORTED. Never changes trust_tier, evidence_class or verification_state. See instructions/server-and-ecosystem.md section 4."
+    },
+    "source_kind": {
+      "type": "string",
+      "enum": [
+        "LIVE_RUNTIME",
+        "FILE_IMPORT",
+        "MANUAL"
+      ],
+      "description": "How the daemon obtained the evidence: LIVE_RUNTIME (Plane A memory or Plane B semantic events from a running game), FILE_IMPORT (Plane C save, trophy or export file read from disk), MANUAL (records submitted to the daemon by a person or tool rather than read by it)."
+    },
+    "pack_verification_status": {
+      "type": "string",
+      "enum": [
+        "VERIFIED_TRUSTED_KEY",
+        "VERIFIED_UNKNOWN_KEY",
+        "UNSIGNED",
+        "INVALID_SIGNATURE"
+      ],
+      "description": "Outcome of verifying a pack's Ed25519 signature (instructions/packs-and-achievements.md section 4.2)."
+    },
+    "event_provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_kind"
+      ],
+      "description": "Where a daemon event came from. Pack fields are present when a pack was matched.",
+      "properties": {
+        "source_kind": {
+          "$ref": "#/$defs/source_kind"
+        },
+        "pack_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{2,127}$"
+        },
+        "pack_version": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "pack_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "pack_verification": {
+          "$ref": "#/$defs/pack_verification_status"
+        },
+        "pack_key_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+        },
+        "pack_key_fingerprint": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
     }
   }
 }

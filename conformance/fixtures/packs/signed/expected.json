@@ -1,0 +1,35 @@
+{
+  "keyring": "trusted-keys.json",
+  "fixtures": {
+    "valid_signature.onehundo": {
+      "structure": "valid",
+      "signature": "valid",
+      "with_keyring": "VERIFIED_TRUSTED_KEY",
+      "without_keyring": "VERIFIED_UNKNOWN_KEY"
+    },
+    "tampered_manifest.onehundo": {
+      "structure": "valid",
+      "signature": "invalid",
+      "with_keyring": "INVALID_SIGNATURE",
+      "without_keyring": "INVALID_SIGNATURE"
+    },
+    "tampered_entry.onehundo": {
+      "structure": "valid",
+      "signature": "invalid",
+      "with_keyring": "INVALID_SIGNATURE",
+      "without_keyring": "INVALID_SIGNATURE"
+    },
+    "bad_signature.onehundo": {
+      "structure": "valid",
+      "signature": "invalid",
+      "with_keyring": "INVALID_SIGNATURE",
+      "without_keyring": "INVALID_SIGNATURE"
+    },
+    "malformed_signature.onehundo": {
+      "structure": "invalid",
+      "signature": "invalid",
+      "with_keyring": "INVALID_SIGNATURE",
+      "without_keyring": "INVALID_SIGNATURE"
+    }
+  }
+}

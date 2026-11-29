@@ -96,6 +96,11 @@
       "type": "string",
       "enum": ["PENDING", "VERIFIED", "UNVERIFIED", "REJECTED"]
     },
+    "trust_classification": {
+      "type": "string",
+      "const": "SELF_REPORTED",
+      "description": "Plane C evidence is always SELF_REPORTED (common/dimensions.schema.json trust_classification)."
+    },
     "provenance_notes": {
       "type": "string",
       "maxLength": 512

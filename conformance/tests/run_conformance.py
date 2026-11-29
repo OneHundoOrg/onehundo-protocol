@@ -5,6 +5,10 @@ End-to-end conformance runner for onehundo-protocol:
 2. Verifies all internal markdown links resolve cleanly.
 3. Exercises onehundo-validate against all positive fixtures and generated
    negative security/malformed cases (zip-slip, symlinks, zip-bombs, bad schemas).
+4. Verifies the Ed25519 signed-pack fixtures (RFC 8785 JCS signing input) against
+   conformance/fixtures/packs/signed/expected.json with the pure-Python reference.
+5. Checks TRUSTED vs. SELF_REPORTED cases (daemon and platform rules) and sync envelopes that
+   carry trust_classification and provenance against the OpenAPI contract.
 """
 
 import json
@@ -13,9 +17,14 @@ import re
 import subprocess
 import sys
 import tempfile
+import warnings
 import zipfile
 from pathlib import Path
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pack_signature  # noqa: E402
+import trust_classification  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 VALIDATOR_BIN = ROOT / "tools" / "onehundo-validate" / "target" / "debug" / "onehundo-validate"
@@ -195,11 +204,11 @@ def run_validator(mode: str, path: Path, expect_ok: bool) -> None:
 
 
 def check_fixtures_and_security() -> None:
-    if not VALIDATOR_BIN.exists():
-        subprocess.run(
-            ["cargo", "build", "--manifest-path", str(ROOT / "tools" / "onehundo-validate" / "Cargo.toml")],
-            check=True,
-        )
+    # Always (re)build: a stale binary would validate fixtures against an old contract.
+    subprocess.run(
+        ["cargo", "build", "--quiet", "--manifest-path", str(ROOT / "tools" / "onehundo-validate" / "Cargo.toml")],
+        check=True,
+    )
 
     positive = [
         ROOT / "conformance" / "fixtures" / "packs" / "bbport_sample.onehundo",
@@ -340,7 +349,17 @@ def check_fixtures_and_security() -> None:
             zf.writestr("achievements/default.json", "{}")
         run_validator("pack", p_nomanifest, expect_ok=False)
 
-        # 6. Plane C claiming DIRECT_INTEGRATION_EVENT
+        # 6. Duplicate entry names (two readers could pick different copies)
+        p_dup = tmp / "duplicate_entry.onehundo"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # zipfile warns on duplicate names
+            with zipfile.ZipFile(p_dup, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("manifest.json", json.dumps(valid_manifest))
+                zf.writestr("achievements/default.json", "{}")
+                zf.writestr("achievements/default.json", "[]")
+        run_validator("pack", p_dup, expect_ok=False)
+
+        # 7. Plane C claiming DIRECT_INTEGRATION_EVENT
         p_bad_obs = tmp / "bad.oh-obs.json"
         p_bad_obs.write_text(json.dumps({
             "schema_version": "0.1.0",
@@ -358,7 +377,123 @@ def check_fixtures_and_security() -> None:
         }), encoding="utf-8")
         run_validator("observation", p_bad_obs, expect_ok=False)
 
-    print("[OK] Verified 7 negative security & malformed conformance cases rejected")
+    print("[OK] Verified 8 negative security & malformed conformance cases rejected")
+
+
+def check_pack_signatures() -> None:
+    """Signed-pack fixtures: schema shape, validator structure checks, and Ed25519 over JCS."""
+    pack_signature.self_test()
+    manifest = json.loads((ROOT / "schemas" / "pack" / "manifest.schema.json").read_text(encoding="utf-8"))
+    block = manifest["$defs"]["signature_block"]
+    assert block["required"] == ["alg", "key_id", "signer_public_key", "canonicalization", "signed_at", "sig"]
+    assert block["additionalProperties"] is False
+    assert block["properties"]["alg"]["const"] == "ed25519"
+    assert block["properties"]["canonicalization"]["const"] == "rfc8785-jcs"
+    sig_props = block["properties"]
+    keyring_schema = json.loads((ROOT / "schemas" / "pack" / "trusted-keys.schema.json").read_text(encoding="utf-8"))
+    key_props = keyring_schema["$defs"]["trusted_key"]["properties"]
+
+    signed_dir = ROOT / "conformance" / "fixtures" / "packs" / "signed"
+    expected = json.loads((signed_dir / "expected.json").read_text(encoding="utf-8"))
+    keyring = json.loads((signed_dir / expected["keyring"]).read_text(encoding="utf-8"))
+    assert keyring["keyring_version"] == keyring_schema["properties"]["keyring_version"]["const"]
+    assert set(keyring) <= set(keyring_schema["properties"])
+    trusted = set()
+    for key in keyring["keys"]:
+        assert set(key) <= set(key_props) and set(keyring_schema["$defs"]["trusted_key"]["required"]) <= set(key)
+        assert re.fullmatch(key_props["key_id"]["pattern"].strip("^$"), key["key_id"])
+        assert re.fullmatch(key_props["public_key"]["pattern"].strip("^$"), key["public_key"])
+        trusted.add((key["key_id"], key["public_key"]))
+
+    for name, want in expected["fixtures"].items():
+        path = signed_dir / name
+        run_validator("pack", path, expect_ok=want["structure"] == "valid")
+        sig = json.loads(pack_signature.archive_entries(path)["manifest.json"])["signature"]
+        if want["structure"] == "valid":
+            for field in ("key_id", "signer_public_key", "sig"):
+                assert re.fullmatch(sig_props[field]["pattern"].strip("^$"), sig[field]), f"{name}: {field}"
+        ok, detail = pack_signature.verify_pack(path)
+        assert ok == (want["signature"] == "valid"), f"{name}: expected signature {want['signature']}, got {detail}"
+        known = ok and (sig["key_id"], sig["signer_public_key"]) in trusted
+        with_kr = "VERIFIED_TRUSTED_KEY" if known else ("VERIFIED_UNKNOWN_KEY" if ok else "INVALID_SIGNATURE")
+        without_kr = "VERIFIED_UNKNOWN_KEY" if ok else "INVALID_SIGNATURE"
+        assert with_kr == want["with_keyring"], f"{name}: with keyring {with_kr} != {want['with_keyring']}"
+        assert without_kr == want["without_keyring"], f"{name}: without keyring {without_kr} != {want['without_keyring']}"
+    print(f"[OK] Verified {len(expected['fixtures'])} Ed25519 signed-pack fixtures (RFC 8785 JCS, strict verify)")
+
+
+def _openapi_errors(value, schema, components, path="$"):
+    """Minimal OpenAPI 3.1 subset checker: $ref, type, enum, const, pattern, maxLength, required, additionalProperties."""
+    if "$ref" in schema:
+        return _openapi_errors(value, components[schema["$ref"].rsplit("/", 1)[-1]], components, path)
+    errors = []
+    types = schema.get("type")
+    types = [types] if isinstance(types, str) else (types or [])
+    py = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "object": dict, "array": list, "null": type(None)}
+    if types and not any(isinstance(value, py[t]) and not (t in ("integer", "number") and isinstance(value, bool)) for t in types):
+        return [f"{path}: expected {types}"]
+    if "enum" in schema and value not in schema["enum"]:
+        errors.append(f"{path}: {value!r} not in enum")
+    if "const" in schema and value != schema["const"]:
+        errors.append(f"{path}: {value!r} != const")
+    if isinstance(value, str):
+        if "pattern" in schema and not re.search(schema["pattern"], value):
+            errors.append(f"{path}: {value!r} fails pattern")
+        if "maxLength" in schema and len(value) > schema["maxLength"]:
+            errors.append(f"{path}: longer than maxLength")
+    if isinstance(value, dict):
+        props = schema.get("properties", {})
+        for req in schema.get("required", []):
+            if req not in value:
+                errors.append(f"{path}: missing {req}")
+        for k, v in value.items():
+            if k in props:
+                errors += _openapi_errors(v, props[k], components, f"{path}.{k}")
+            elif schema.get("additionalProperties") is False:
+                errors.append(f"{path}: unknown property {k}")
+    if isinstance(value, list) and "items" in schema:
+        for i, v in enumerate(value):
+            errors += _openapi_errors(v, schema["items"], components, f"{path}[{i}]")
+    return errors
+
+
+def check_trust_classification() -> None:
+    """TRUSTED vs. SELF_REPORTED (instructions/server-and-ecosystem.md section 4)."""
+    dims = json.loads((ROOT / "schemas" / "common" / "dimensions.schema.json").read_text(encoding="utf-8"))["$defs"]
+    assert dims["trust_classification"]["enum"] == ["TRUSTED", "SELF_REPORTED"]
+    assert dims["source_kind"]["enum"] == ["LIVE_RUNTIME", "FILE_IMPORT", "MANUAL"]
+    obs = json.loads((ROOT / "schemas" / "external-observation" / "observation-record.schema.json").read_text(encoding="utf-8"))
+    assert obs["properties"]["trust_classification"]["const"] == "SELF_REPORTED", "Plane C is always SELF_REPORTED"
+    spec = yaml.safe_load((ROOT / "schemas" / "sync" / "openapi.yaml").read_text(encoding="utf-8"))
+    components = spec["components"]["schemas"]
+    assert components["TrustClassification"]["enum"] == dims["trust_classification"]["enum"]
+    assert components["PackVerificationStatus"]["enum"] == dims["pack_verification_status"]["enum"]
+    for name in ("SyncEventEnvelope", "SyncEventResult", "AchievementProgressionEntry"):
+        assert "trust_classification" in components[name]["properties"], f"{name} lacks trust_classification"
+        assert "trust_classification" not in components[name].get("required", []), f"{name}.trust_classification must stay optional"
+    for name in ("trust_tier", "evidence_class", "verification_state"):
+        assert name in components["SyncEventEnvelope"]["required"], "the four dimensions stay required and separate"
+
+    cases = json.loads((ROOT / "conformance" / "fixtures" / "trust" / "classification-cases.json").read_text(encoding="utf-8"))["cases"]
+    names = set()
+    for case in cases:
+        assert case["name"] not in names, f"duplicate case {case['name']}"
+        names.add(case["name"])
+        assert not _openapi_errors(case["provenance"], components["EventProvenance"], components), case["name"]
+        got = (trust_classification.daemon_classification(case), trust_classification.platform_classification(case))
+        want = (case["expected"]["daemon"], case["expected"]["platform"])
+        assert got == want, f"{case['name']}: got {got}, want {want}"
+        if got[1] == "TRUSTED":
+            assert got[0] == "TRUSTED", f"{case['name']}: the platform never upgrades"
+    kinds = {c["expected"]["daemon"] for c in cases} | {c["expected"]["platform"] for c in cases}
+    assert kinds == {"TRUSTED", "SELF_REPORTED"}
+
+    envelopes = json.loads((ROOT / "conformance" / "fixtures" / "sync" / "trust-envelopes.json").read_text(encoding="utf-8"))
+    errs = _openapi_errors(envelopes["valid_request"], components["SyncEventsRequest"], components)
+    assert not errs, f"valid trust envelopes rejected: {errs}"
+    for bad in envelopes["invalid_events"]:
+        assert _openapi_errors(bad["event"], components["SyncEventEnvelope"], components), f"accepted invalid envelope: {bad['why']}"
+    print(f"[OK] Verified {len(cases)} trust classification cases and {len(envelopes['invalid_events']) + 1} sync envelope fixtures")
 
 
 def main() -> int:
@@ -367,6 +502,8 @@ def main() -> int:
     check_schema_bounds()
     check_markdown_links()
     check_fixtures_and_security()
+    check_pack_signatures()
+    check_trust_classification()
     print("ALL CONFORMANCE CHECKS PASSED.")
     return 0
 
