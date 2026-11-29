@@ -6,6 +6,8 @@
 
 **Authoritative protocol specification, wire/pack schemas, public C99 SDK, and conformance suite for the [OneHundo](https://onehundo.org) universal achievement ecosystem (`OneHundoOrg`).**
 
+This repository is public under `MIT OR Apache-2.0`. Its [GitHub Discussions](https://github.com/OneHundoOrg/onehundo-protocol/discussions) are the public community hub; report client bugs in [onehundo-client Issues](https://github.com/OneHundoOrg/onehundo-client/issues). The hosted `onehundo-platform` repository is private and proprietary.
+
 ---
 
 ## Overview
@@ -109,7 +111,9 @@ onehundo-protocol/
 - **Phase 1.5 (Complete):** POSIX/Win32 IPC transport updates (`$ONEHUNDO_SOCKET` / `$XDG_RUNTIME_DIR/onehundo.sock` discovery before `/tmp/onehundo.sock`, buffered `EVENT_ACK`s, `HELLO` `progression_mode`/`trust_tier`), ThreadSanitizer-clean atomic `slot_state` reads in `reference/c/transport_stub.c`, and Rust Clippy-clean `onehundo-validate`.
 - **Phase 2 & Phase 3 (Complete):** `v0.1.0` contracts remained frozen while `onehundo-client` and `onehundo-platform` verified Plane A shared-memory ring `rcheevos` cross-runtime portability and Plane C external observation (`Goldberg`, `RPCS3`/`shadPS4`, Longshot `progress.sav`, Game Health & Pack Browser UI, desktop notifications, and `Self-reported` OAP projection).
 - **Phase 4 Stage 1 (Complete):** Added `schemas/pack/save-rules.schema.json` (declarative binary/JSON/INI/KV save watchers and `template` placeholder safety) and additive `manifest.schema.json` / `openapi.yaml` Stage 1 extensions (`executable`, `app_id`, `save_path_glob`, `steamos`/`android`/`ios`, optional `os`/`launcher` query params on `GET /v1/packs/resolve`) while preserving full `v0.1.0` backward compatibility.
-- **Phase 4 Remaining (Next):** Support community `.onehundo` pack authoring helpers, Ed25519 pack signature verification, async rarity workers, and the `COMPETITIVE` trust lane.
+- **Phase 4 Remaining (Next):** Community `.onehundo` pack authoring, Ed25519 signature verification, async rarity workers, the `COMPETITIVE` trust lane, and additional save watchers (including future shared-runtime parsers).
+
+The client currently ships a Linux x86_64 AppImage. Protocol reference transports include POSIX and Win32 implementations, but their presence does not mean the OneHundo client ships Windows or macOS builds; cross-platform client transport and packaging remain future work.
 
 ---
 
