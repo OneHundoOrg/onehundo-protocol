@@ -95,10 +95,15 @@ paths:
       responses:
         '200':
           description: Matching pack resolved
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PackResolveResponse'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '404':
           description: No matching pack found
           content:
@@ -165,10 +170,15 @@ paths:
       responses:
         '200':
           description: Progression record returned
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GameProgressionResponse'
+        '304':
+          $ref: '#/components/responses/NotModified'
         '404':
           description: Canonical game ID not found
           content:
@@ -179,7 +189,19 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
 
 components:
+  headers:
+    ETag:
+      description: Validator of this answer. Sent back as `If-None-Match`, an unchanged answer is a 304 with no body.
+      schema:
+        type: string
   responses:
+    NotModified:
+      description: >
+        The answer is the one the caller named in `If-None-Match`; no body. Sent only to callers
+        that send that header, and only after the bearer is authenticated.
+      headers:
+        ETag:
+          $ref: '#/components/headers/ETag'
     PayloadTooLarge:
       description: >
         Request body exceeds the endpoint's byte limit (POST /v1/sync/events: 2 MiB;
