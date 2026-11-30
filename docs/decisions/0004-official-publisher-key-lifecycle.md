@@ -15,5 +15,5 @@
 ## Consequences
 
 - ADR-002's wire format is unchanged. Key lifecycle and revocation policy are now explicit.
-- No official key is minted or added to source control by this decision. Until the owner provisions one, shipped keyrings remain empty and signatures remain `VERIFIED_UNKNOWN_KEY`.
+- This decision did not mint a key. The owner later provisioned `onehundo-official-2026-12`; its public key is published in the maintained keyrings and its private seed remains outside source control. Custody exception: it was generated on the local development/build PC in `~/onehundo-offline-keys`, rather than the offline hardware-backed custody specified above. The owner reports that `onehundo-official-2026-12.seed.b64` was moved to encrypted offline USB storage and removed from the local build host on 2026-11-30. The exception and original generation location remain part of the key's custody history.
 - Keyring updates must be coordinated across protocol, client, and platform. A compromised key cannot be made safe by merely rotating the signing tool.

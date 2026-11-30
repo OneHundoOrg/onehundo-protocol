@@ -422,6 +422,30 @@ def check_pack_signatures() -> None:
     print(f"[OK] Verified {len(expected['fixtures'])} Ed25519 signed-pack fixtures (RFC 8785 JCS, strict verify)")
 
 
+def check_official_keyring() -> None:
+    """The published keyring: schema shape, usable keys, unique ids, and never the test key."""
+    schema = json.loads((ROOT / "schemas" / "pack" / "trusted-keys.schema.json").read_text(encoding="utf-8"))
+    entry = schema["$defs"]["trusted_key"]
+    keyring = json.loads((ROOT / "keyring" / "trusted-keys.json").read_text(encoding="utf-8"))
+    assert set(keyring) == set(schema["required"])
+    assert keyring["keyring_version"] == schema["properties"]["keyring_version"]["const"]
+    test_dir = ROOT / "conformance" / "fixtures" / "packs" / "signed"
+    test_keys = {k["public_key"] for k in json.loads((test_dir / "trusted-keys.json").read_text(encoding="utf-8"))["keys"]}
+    for key in keyring["keys"]:
+        assert set(entry["required"]) <= set(key) <= set(entry["properties"])
+        for field in ("key_id", "public_key"):
+            assert re.fullmatch(entry["properties"][field]["pattern"].strip("^$"), key[field]), key[field]
+        assert len(key.get("note", "")) <= entry["properties"]["note"]["maxLength"]
+        assert key["public_key"] not in test_keys, "the published test key is never trusted"
+        raw = bytes.fromhex(key["public_key"])
+        point = pack_signature._decompress(raw)
+        assert point is not None and not pack_signature._equal(pack_signature._mul(8, point), pack_signature._IDENTITY), f"{key['key_id']}: not a usable key"
+    for field in ("key_id", "public_key"):
+        values = [key[field] for key in keyring["keys"]]
+        assert len(values) == len(set(values)), f"duplicate {field}"
+    print(f"[OK] Verified the official keyring ({len(keyring['keys'])} key)")
+
+
 def _openapi_errors(value, schema, components, path="$"):
     """Minimal OpenAPI 3.1 subset checker: $ref, type, enum, const, pattern, maxLength, required, additionalProperties."""
     if "$ref" in schema:
@@ -503,6 +527,7 @@ def main() -> int:
     check_markdown_links()
     check_fixtures_and_security()
     check_pack_signatures()
+    check_official_keyring()
     check_trust_classification()
     print("ALL CONFORMANCE CHECKS PASSED.")
     return 0
