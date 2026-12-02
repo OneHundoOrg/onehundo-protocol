@@ -312,6 +312,14 @@ components:
         pack_key_fingerprint:
           type: string
           pattern: '^[a-f0-9]{64}$'
+        ingestion_plane:
+          type: string
+          enum: [MEMORY_ARENA, SEMANTIC_EVENT]
+          description: >-
+            Plane of a LIVE_RUNTIME event (ADR-005): MEMORY_ARENA (Plane A) or SEMANTIC_EVENT
+            (Plane B). Absent from daemons before ADR-005; the platform then treats the event as
+            SEMANTIC_EVENT. A SEMANTIC_EVENT event is TRUSTED only when the pack enables
+            profiles.semantic and lists the envelope's producer_id in its producer_ids.
 
     EvidenceClass:
       type: string

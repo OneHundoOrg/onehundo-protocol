@@ -503,6 +503,10 @@ def check_trust_classification() -> None:
     for name in ("newly_unlocked", "upgraded_to_trusted"):
         assert components["SyncEventResult"]["properties"][name]["type"] == "boolean", f"SyncEventResult.{name} is a boolean"
         assert name not in components["SyncEventResult"]["required"], f"SyncEventResult.{name} must stay optional"
+    plane = components["EventProvenance"]["properties"]["ingestion_plane"]
+    assert plane["enum"] == ["MEMORY_ARENA", "SEMANTIC_EVENT"], "only live planes (ADR-005)"
+    assert set(plane["enum"]) <= set(dims["ingestion_plane"]["enum"])
+    assert "ingestion_plane" not in components["EventProvenance"]["required"], "ingestion_plane must stay optional"
     for name in ("earliest_trusted_at", "earliest_self_reported_at"):
         assert name in components["AchievementProgressionEntry"]["properties"], f"AchievementProgressionEntry lacks {name}"
         assert name not in components["AchievementProgressionEntry"]["required"], f"{name} must stay optional"

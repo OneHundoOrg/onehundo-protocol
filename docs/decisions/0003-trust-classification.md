@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-29
 - **Deciders:** OneHundo owner (Phase 4, step 2)
+- **Amended by:** ADR-005 (Plane B producer allowlist, rule 6)
 
 ---
 

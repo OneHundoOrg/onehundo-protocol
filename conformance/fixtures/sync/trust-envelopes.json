@@ -24,7 +24,8 @@
           "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "pack_verification": "VERIFIED_TRUSTED_KEY",
           "pack_key_id": "onehundo-conformance-rfc8032-test1",
-          "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "ingestion_plane": "SEMANTIC_EVENT"
         }
       },
       {
@@ -72,7 +73,8 @@
           "pack_id": "conformance.signed.sample",
           "pack_version": "1.0.0",
           "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          "pack_verification": "UNSIGNED"
+          "pack_verification": "UNSIGNED",
+          "ingestion_plane": "SEMANTIC_EVENT"
         }
       },
       {
@@ -190,6 +192,35 @@
         "verification_state": "UNVERIFIED",
         "provenance": {
           "source_kind": "SAVE_FILE"
+        }
+      }
+    },
+    {
+      "why": "provenance.ingestion_plane names only a live plane (ADR-005); Plane C is FILE_IMPORT",
+      "event": {
+        "canonical_game_id": "conformance.signed",
+        "producer_id": "conformance_port",
+        "progression_mode": "STANDARD",
+        "occurred_at": "2026-11-29T12:00:00Z",
+        "idempotency_key": "conformance_port:11111111-1111-4111-8111-111111111111:1",
+        "session_id": "11111111-1111-4111-8111-111111111111",
+        "sequence_number": 1,
+        "event_kind": "UNLOCK_REQUEST",
+        "key": "first_flag",
+        "trust_tier": "VERIFIED_INTEGRATION",
+        "evidence_class": "DIRECT_INTEGRATION_EVENT",
+        "verification_state": "VERIFIED",
+        "int_value": 1,
+        "trust_classification": "TRUSTED",
+        "provenance": {
+          "source_kind": "LIVE_RUNTIME",
+          "pack_id": "conformance.signed.sample",
+          "pack_version": "1.0.0",
+          "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "pack_verification": "VERIFIED_TRUSTED_KEY",
+          "pack_key_id": "onehundo-conformance-rfc8032-test1",
+          "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "ingestion_plane": "EXTERNAL_OBSERVATION"
         }
       }
     }
