@@ -497,6 +497,12 @@ def check_trust_classification() -> None:
         assert "trust_classification" not in components[name].get("required", []), f"{name}.trust_classification must stay optional"
     for name in ("trust_tier", "evidence_class", "verification_state"):
         assert name in components["SyncEventEnvelope"]["required"], "the four dimensions stay required and separate"
+    for name in ("newly_unlocked", "upgraded_to_trusted"):
+        assert components["SyncEventResult"]["properties"][name]["type"] == "boolean", f"SyncEventResult.{name} is a boolean"
+        assert name not in components["SyncEventResult"]["required"], f"SyncEventResult.{name} must stay optional"
+    for name in ("earliest_trusted_at", "earliest_self_reported_at"):
+        assert name in components["AchievementProgressionEntry"]["properties"], f"AchievementProgressionEntry lacks {name}"
+        assert name not in components["AchievementProgressionEntry"]["required"], f"{name} must stay optional"
 
     cases = json.loads((ROOT / "conformance" / "fixtures" / "trust" / "classification-cases.json").read_text(encoding="utf-8"))["cases"]
     names = set()

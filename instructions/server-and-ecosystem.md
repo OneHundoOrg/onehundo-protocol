@@ -83,6 +83,8 @@ Plane C records are always `SELF_REPORTED` (`observation-record.schema.json` all
 
 The daemon runs on the player's machine, so its value is advisory. The platform stores the claim as sent and derives its own value: `TRUSTED` only when the daemon sent `TRUSTED`, rules 1, 2 and 5 hold, the event is `ACCEPTED`, `provenance.pack_id` and `provenance.pack_sha256` equal a server-registered pack for that `canonical_game_id`, and the platform's own verification of that pack's signature (registered manifest + entry digests, platform keyring) is `VERIFIED_TRUSTED_KEY`. The platform never upgrades `SELF_REPORTED`. `SyncEventResult.trust_classification` and `AchievementProgressionEntry.trust_classification` carry the platform's value.
 
+Earliest unlock times are kept per classification and never mixed: `AchievementProgressionEntry.earliest_trusted_at` and `earliest_self_reported_at`. A later `TRUSTED` unlock never takes an earlier `SELF_REPORTED` time, and once there is a `TRUSTED` unlock, `unlocked_at` is the earliest `TRUSTED` time. When an event is the first `TRUSTED` unlock of an achievement that was only `SELF_REPORTED` until then, `SyncEventResult.upgraded_to_trusted` is `true`. `newly_unlocked` marks the first unlock of any kind. Clients celebrate both the same way. Raw events stay stored as received.
+
 ### 4.4 Conformance
 
 `conformance/fixtures/trust/classification-cases.json` lists inputs with the expected daemon and platform values; `conformance/tests/trust_classification.py` is the reference and `run_conformance.py` checks it. `conformance/fixtures/sync/trust-envelopes.json` holds request bodies with `trust_classification` and `provenance`, checked against the OpenAPI envelope.

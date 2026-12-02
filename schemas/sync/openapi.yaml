@@ -469,6 +469,16 @@ components:
           $ref: '#/components/schemas/VerificationState'
         trust_classification:
           $ref: '#/components/schemas/TrustClassification'
+        newly_unlocked:
+          type: boolean
+          description: >-
+            True when this event is the player's first recorded unlock of the achievement in its
+            progression_mode. Absent from older servers.
+        upgraded_to_trusted:
+          type: boolean
+          description: >-
+            True when this event is the first TRUSTED unlock of an achievement the player had only
+            SELF_REPORTED until now. Clients celebrate it like a first unlock. Absent from older servers.
         rejection_reason:
           type:
             - string
@@ -521,6 +531,22 @@ components:
           $ref: '#/components/schemas/VerificationState'
         trust_classification:
           $ref: '#/components/schemas/TrustClassification'
+        earliest_trusted_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: >-
+            The earliest TRUSTED unlock, or null when there is none. When present, unlocked_at
+            equals it.
+        earliest_self_reported_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: >-
+            The earliest SELF_REPORTED unlock, kept apart from earliest_trusted_at; null when
+            there is none or it is not known.
 
     GameProgressionResponse:
       type: object
