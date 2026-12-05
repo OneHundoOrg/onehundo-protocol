@@ -10,6 +10,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "onehundo_internal.h"
+#include "onehundo_json_fmt.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -20,12 +21,24 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
+
+#define ONEHUNDO_POSIX_OFFLINE_RING_CAP      256U
+#define ONEHUNDO_POSIX_RECONNECT_INTERVAL_NS 500000000ULL
+
+typedef struct onehundo_queued_frame {
+    uint16_t msg_type;
+    uint64_t seq;
+    uint32_t payload_len;
+    char payload[2560];
+} onehundo_queued_frame_t;
 
 struct onehundo_context {
     char canonical_game_id[128];
     char producer_id[128];
     char session_id[64];
+    char configured_socket_path[108];
     char socket_path[108];
     char shm_name[64];
     uint32_t ingestion_plane;
@@ -47,11 +60,28 @@ struct onehundo_context {
     volatile uint32_t is_connected;
     uint8_t rx_buf[8192];
     size_t rx_len;
+
+    onehundo_queued_frame_t offline_ring[ONEHUNDO_POSIX_OFFLINE_RING_CAP];
+    uint32_t ring_head;
+    uint32_t ring_tail;
+    uint32_t ring_count;
+    bool reconnect_attempted;
+    uint64_t last_reconnect_attempt_ns;
+    bool has_arena_region;
+    onehundo_region_descriptor_t saved_region;
 };
+
+static uint64_t posix_monotonic_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return 0ULL;
+    }
+    return ((uint64_t)ts.tv_sec * 1000000000ULL) + (uint64_t)ts.tv_nsec;
+}
 
 static void posix_safe_strcpy(char *dst, size_t dst_cap, const char *src) {
     size_t len;
-    if (!dst || dst_cap == 0) {
+    if (!dst || dst_cap == 0U) {
         return;
     }
     if (!src) {
@@ -118,7 +148,7 @@ static void posix_disconnect(onehundo_context_t *ctx) {
 
 static int32_t posix_write_all(int fd, const void *buf, size_t len) {
     const uint8_t *p = (const uint8_t *)buf;
-    size_t sent = 0;
+    size_t sent = 0U;
     while (sent < len) {
 #ifdef MSG_NOSIGNAL
         ssize_t n = send(fd, p + sent, len - sent, MSG_NOSIGNAL);
@@ -170,9 +200,185 @@ static int32_t posix_send_frame(
     return rc;
 }
 
+static int32_t posix_enqueue_offline(
+    onehundo_context_t *ctx,
+    uint16_t msg_type,
+    uint64_t seq,
+    const char *payload,
+    uint32_t payload_len
+) {
+    onehundo_queued_frame_t *slot;
+    if (!ctx) {
+        return ONEHUNDO_ERR_INVALID_ARGUMENT;
+    }
+    if (ctx->ring_count >= ONEHUNDO_POSIX_OFFLINE_RING_CAP) {
+        return ONEHUNDO_ERR_QUEUE_FULL;
+    }
+    if (payload_len >= (uint32_t)sizeof(ctx->offline_ring[0].payload)) {
+        return ONEHUNDO_ERR_BUFFER_TOO_SMALL;
+    }
+    slot = &ctx->offline_ring[ctx->ring_tail];
+    slot->msg_type = msg_type;
+    slot->seq = seq;
+    slot->payload_len = payload_len;
+    if (payload && payload_len > 0U) {
+        memcpy(slot->payload, payload, payload_len);
+    }
+    slot->payload[payload_len] = '\0';
+    ctx->ring_tail = (ctx->ring_tail + 1U) % ONEHUNDO_POSIX_OFFLINE_RING_CAP;
+    ctx->ring_count++;
+    return ONEHUNDO_OK;
+}
+
+static int posix_build_arena_register_json(
+    const onehundo_context_t *ctx,
+    const onehundo_region_descriptor_t *desc,
+    char *out,
+    size_t out_cap
+) {
+    char esc_shm[128];
+    int len;
+    if (!ctx || !desc || !out || out_cap == 0U) {
+        return -1;
+    }
+    if (!oh_json_escape_str(esc_shm, sizeof(esc_shm), ctx->shm_name)) {
+        return -1;
+    }
+    len = snprintf(
+        out,
+        out_cap,
+        "{\"shm_name\":\"%s\",\"region_id\":%u,\"guest_base_address\":\"0x%llx\",\"size_bytes\":%llu,\"endianness\":%u}",
+        esc_shm,
+        (unsigned)desc->region_id,
+        (unsigned long long)desc->guest_base_address,
+        (unsigned long long)desc->size_bytes,
+        (unsigned)desc->endianness
+    );
+    if (len < 0 || (size_t)len >= out_cap) {
+        return -1;
+    }
+    return len;
+}
+
+static void posix_flush_offline_ring(onehundo_context_t *ctx) {
+    while (ctx && ctx->sock_fd >= 0 && ctx->ring_count > 0U) {
+        const onehundo_queued_frame_t *frame = &ctx->offline_ring[ctx->ring_head];
+        int32_t rc = posix_send_frame(ctx, frame->msg_type, frame->seq, frame->payload, frame->payload_len);
+        if (rc != ONEHUNDO_OK) {
+            break;
+        }
+        ctx->ring_head = (ctx->ring_head + 1U) % ONEHUNDO_POSIX_OFFLINE_RING_CAP;
+        ctx->ring_count--;
+    }
+}
+
+static bool posix_try_connect_and_hello(onehundo_context_t *ctx, bool force) {
+    struct sockaddr_un addr;
+    char esc_game[256];
+    char esc_prod[256];
+    char esc_sess[128];
+    char hello_json[1024];
+    int hello_len;
+    int fd;
+    int flags;
+    uint64_t now_ns;
+
+    if (!ctx) {
+        return false;
+    }
+    if (ctx->sock_fd >= 0) {
+        return true;
+    }
+
+    now_ns = posix_monotonic_ns();
+    if (!force &&
+        ctx->reconnect_attempted &&
+        now_ns >= ctx->last_reconnect_attempt_ns &&
+        (now_ns - ctx->last_reconnect_attempt_ns) < ONEHUNDO_POSIX_RECONNECT_INTERVAL_NS) {
+        return false;
+    }
+    ctx->reconnect_attempted = true;
+    ctx->last_reconnect_attempt_ns = now_ns;
+
+    posix_resolve_socket_path(
+        ctx->socket_path,
+        sizeof(ctx->socket_path),
+        (ctx->configured_socket_path[0] != '\0') ? ctx->configured_socket_path : NULL
+    );
+
+    fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) {
+        return false;
+    }
+
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    posix_safe_strcpy(addr.sun_path, sizeof(addr.sun_path), ctx->socket_path);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        close(fd);
+        return false;
+    }
+
+#ifdef SO_NOSIGPIPE
+    {
+        int set = 1;
+        (void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &set, sizeof(set));
+    }
+#endif
+    flags = fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) {
+        (void)fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    }
+
+    ctx->sock_fd = fd;
+    oh_atomic_u32_store_rel(&ctx->is_connected, 1U);
+
+    if (oh_json_escape_str(esc_game, sizeof(esc_game), ctx->canonical_game_id) &&
+        oh_json_escape_str(esc_prod, sizeof(esc_prod), ctx->producer_id) &&
+        oh_json_escape_str(esc_sess, sizeof(esc_sess), ctx->session_id)) {
+        hello_len = snprintf(
+            hello_json,
+            sizeof(hello_json),
+            "{\"canonical_game_id\":\"%s\",\"producer_id\":\"%s\",\"session_id\":\"%s\",\"plane\":%u,\"progression_mode\":%u,\"trust_tier\":%u}",
+            esc_game,
+            esc_prod,
+            esc_sess,
+            (unsigned)ctx->ingestion_plane,
+            (unsigned)ctx->progression_mode,
+            (unsigned)ctx->trust_tier
+        );
+        if (hello_len > 0 && (size_t)hello_len < sizeof(hello_json)) {
+            (void)posix_send_frame(ctx, ONEHUNDO_MSG_HELLO, 0U, hello_json, (uint32_t)hello_len);
+        }
+    }
+
+    if (ctx->sock_fd >= 0 && ctx->has_arena_region) {
+        char arena_json[512];
+        int arena_len = posix_build_arena_register_json(ctx, &ctx->saved_region, arena_json, sizeof(arena_json));
+        if (arena_len > 0) {
+            (void)posix_send_frame(ctx, ONEHUNDO_MSG_ARENA_REGISTER, 0U, arena_json, (uint32_t)arena_len);
+        }
+    }
+
+    posix_flush_offline_ring(ctx);
+    return ctx->sock_fd >= 0;
+}
+
 static void posix_poll_acks(onehundo_context_t *ctx) {
-    if (!ctx || ctx->sock_fd < 0) {
+    if (!ctx) {
         return;
+    }
+    if (ctx->sock_fd < 0) {
+        (void)posix_try_connect_and_hello(ctx, false);
+    }
+    if (ctx->sock_fd < 0) {
+        return;
+    }
+    if (ctx->ring_count > 0U) {
+        posix_flush_offline_ring(ctx);
+        if (ctx->sock_fd < 0) {
+            return;
+        }
     }
 
     for (;;) {
@@ -245,10 +451,6 @@ int32_t onehundo_init(
     size_t config_size
 ) {
     onehundo_context_t *ctx;
-    struct sockaddr_un addr;
-    char hello_json[768];
-    int hello_len;
-    int flags;
     uint32_t i;
 
     if (!out_ctx || !config) {
@@ -280,49 +482,17 @@ int32_t onehundo_init(
     } else {
         posix_safe_strcpy(ctx->session_id, sizeof(ctx->session_id), "00000000-0000-4000-8000-000000000001");
     }
+    if (config->ipc_endpoint_path && config->ipc_endpoint_path[0] != '\0') {
+        posix_safe_strcpy(ctx->configured_socket_path, sizeof(ctx->configured_socket_path), config->ipc_endpoint_path);
+    }
 
     ctx->ingestion_plane = config->ingestion_plane;
     ctx->progression_mode = config->progression_mode ? config->progression_mode : ONEHUNDO_PROGRESSION_MODE_STANDARD;
     ctx->trust_tier = config->trust_tier ? config->trust_tier : ONEHUNDO_TRUST_TIER_LOCAL;
     ctx->next_seq = 1U;
 
-    posix_resolve_socket_path(ctx->socket_path, sizeof(ctx->socket_path), config->ipc_endpoint_path);
-
     /* Connect Unix domain socket if daemon is listening; stay resilient if offline */
-    ctx->sock_fd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (ctx->sock_fd >= 0) {
-        memset(&addr, 0, sizeof(addr));
-        addr.sun_family = AF_UNIX;
-        posix_safe_strcpy(addr.sun_path, sizeof(addr.sun_path), ctx->socket_path);
-        if (connect(ctx->sock_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
-#ifdef SO_NOSIGPIPE
-            int set = 1;
-            (void)setsockopt(ctx->sock_fd, SOL_SOCKET, SO_NOSIGPIPE, &set, sizeof(set));
-#endif
-            flags = fcntl(ctx->sock_fd, F_GETFL, 0);
-            if (flags >= 0) {
-                (void)fcntl(ctx->sock_fd, F_SETFL, flags | O_NONBLOCK);
-            }
-            oh_atomic_u32_store_rel(&ctx->is_connected, 1U);
-            hello_len = snprintf(
-                hello_json,
-                sizeof(hello_json),
-                "{\"canonical_game_id\":\"%s\",\"producer_id\":\"%s\",\"session_id\":\"%s\",\"plane\":%u,\"progression_mode\":%u,\"trust_tier\":%u}",
-                ctx->canonical_game_id,
-                ctx->producer_id,
-                ctx->session_id,
-                (unsigned)ctx->ingestion_plane,
-                (unsigned)ctx->progression_mode,
-                (unsigned)ctx->trust_tier
-            );
-            if (hello_len > 0 && (size_t)hello_len < sizeof(hello_json)) {
-                (void)posix_send_frame(ctx, ONEHUNDO_MSG_HELLO, 0U, hello_json, (uint32_t)hello_len);
-            }
-        } else {
-            close(ctx->sock_fd);
-            ctx->sock_fd = -1;
-        }
-    }
+    (void)posix_try_connect_and_hello(ctx, true);
 
     /* Initialize POSIX shared memory ring for Plane A */
     if (ctx->ingestion_plane == ONEHUNDO_PLANE_MEMORY_ARENA) {
@@ -346,7 +516,7 @@ int32_t onehundo_init(
                     ctx->shm_arena->version = ONEHUNDO_WIRE_VERSION;
                     ctx->shm_arena->slot_count = ONEHUNDO_RING_SLOT_COUNT;
                     ctx->shm_arena->slot_capacity = ONEHUNDO_RING_SLOT_CAPACITY;
-                    for (i = 0; i < ONEHUNDO_RING_SLOT_COUNT; ++i) {
+                    for (i = 0U; i < ONEHUNDO_RING_SLOT_COUNT; ++i) {
                         ctx->shm_arena->slots[i].header.struct_size = (uint32_t)sizeof(onehundo_snapshot_slot_header_t);
                         ctx->shm_arena->slots[i].header.api_version = ONEHUNDO_API_VERSION;
                         ctx->shm_arena->slots[i].header.slot_index = i;
@@ -391,13 +561,26 @@ static int32_t posix_emit_event(
     int64_t int_val,
     const char *str_val
 ) {
-    char payload[768];
+    char esc_game[256];
+    char esc_prod[256];
+    char esc_sess[128];
+    char esc_key[256];
+    char esc_str[1024];
+    char payload[2560];
     int len;
     uint64_t seq;
     int32_t rc;
 
     if (!ctx || !key || key[0] == '\0') {
         return ONEHUNDO_ERR_INVALID_ARGUMENT;
+    }
+
+    if (!oh_json_escape_str(esc_game, sizeof(esc_game), ctx->canonical_game_id) ||
+        !oh_json_escape_str(esc_prod, sizeof(esc_prod), ctx->producer_id) ||
+        !oh_json_escape_str(esc_sess, sizeof(esc_sess), ctx->session_id) ||
+        !oh_json_escape_str(esc_key, sizeof(esc_key), key) ||
+        (str_val && !oh_json_escape_str(esc_str, sizeof(esc_str), str_val))) {
+        return ONEHUNDO_ERR_BUFFER_TOO_SMALL;
     }
 
     posix_poll_acks(ctx);
@@ -411,12 +594,12 @@ static int32_t posix_emit_event(
             "{\"event_type\":\"%s\",\"canonical_game_id\":\"%s\",\"producer_id\":\"%s\","
             "\"session_id\":\"%s\",\"sequence_number\":%llu,\"key\":\"%s\",\"string_value\":\"%s\"}",
             event_type_str,
-            ctx->canonical_game_id,
-            ctx->producer_id,
-            ctx->session_id,
+            esc_game,
+            esc_prod,
+            esc_sess,
             (unsigned long long)seq,
-            key,
-            str_val
+            esc_key,
+            esc_str
         );
     } else {
         len = snprintf(
@@ -425,29 +608,37 @@ static int32_t posix_emit_event(
             "{\"event_type\":\"%s\",\"canonical_game_id\":\"%s\",\"producer_id\":\"%s\","
             "\"session_id\":\"%s\",\"sequence_number\":%llu,\"key\":\"%s\",\"int_value\":%lld}",
             event_type_str,
-            ctx->canonical_game_id,
-            ctx->producer_id,
-            ctx->session_id,
+            esc_game,
+            esc_prod,
+            esc_sess,
             (unsigned long long)seq,
-            key,
+            esc_key,
             (long long)int_val
         );
     }
 
     if (len < 0 || (size_t)len >= sizeof(payload)) {
+        oh_atomic_u64_fetch_add(&ctx->events_dropped, 1U);
         return ONEHUNDO_ERR_BUFFER_TOO_SMALL;
     }
 
-    if (ctx->sock_fd < 0) {
-        oh_atomic_u64_fetch_add(&ctx->events_dropped, 1U);
-        return ONEHUNDO_ERR_NOT_CONNECTED;
+    if (ctx->sock_fd < 0 || ctx->ring_count > 0U) {
+        rc = posix_enqueue_offline(ctx, ONEHUNDO_MSG_EVENT_PUBLISH, seq, payload, (uint32_t)len);
+        if (rc != ONEHUNDO_OK) {
+            oh_atomic_u64_fetch_add(&ctx->events_dropped, 1U);
+        }
+        return rc;
     }
 
     rc = posix_send_frame(ctx, ONEHUNDO_MSG_EVENT_PUBLISH, seq, payload, (uint32_t)len);
     if (rc != ONEHUNDO_OK) {
-        oh_atomic_u64_fetch_add(&ctx->events_dropped, 1U);
+        int32_t qrc = posix_enqueue_offline(ctx, ONEHUNDO_MSG_EVENT_PUBLISH, seq, payload, (uint32_t)len);
+        if (qrc != ONEHUNDO_OK) {
+            oh_atomic_u64_fetch_add(&ctx->events_dropped, 1U);
+        }
+        return qrc;
     }
-    return rc;
+    return ONEHUNDO_OK;
 }
 
 int32_t onehundo_stat_set(onehundo_context_t *ctx, const char *stat_key, int64_t value) {
@@ -484,20 +675,17 @@ int32_t onehundo_arena_register_region(
         desc->struct_size != sizeof(onehundo_region_descriptor_t)) {
         return ONEHUNDO_ERR_SIZE_MISMATCH;
     }
+
+    ctx->saved_region = *desc;
+    ctx->saved_region.region_name = NULL;
+    ctx->has_arena_region = true;
+
+    posix_poll_acks(ctx);
     if (ctx->sock_fd < 0) {
         return ONEHUNDO_ERR_NOT_CONNECTED;
     }
 
-    len = snprintf(
-        payload,
-        sizeof(payload),
-        "{\"shm_name\":\"%s\",\"region_id\":%u,\"guest_base_address\":\"0x%llx\",\"size_bytes\":%llu,\"endianness\":%u}",
-        ctx->shm_name,
-        (unsigned)desc->region_id,
-        (unsigned long long)desc->guest_base_address,
-        (unsigned long long)desc->size_bytes,
-        (unsigned)desc->endianness
-    );
+    len = posix_build_arena_register_json(ctx, desc, payload, sizeof(payload));
     if (len < 0) {
         return ONEHUNDO_ERR_BUFFER_TOO_SMALL;
     }
@@ -520,7 +708,7 @@ int32_t onehundo_arena_acquire_slot(
         return ONEHUNDO_ERR_UNSUPPORTED_PLANE;
     }
 
-    for (i = 0; i < ctx->shm_arena->slot_count; ++i) {
+    for (i = 0U; i < ctx->shm_arena->slot_count; ++i) {
         uint32_t idx = (ctx->producer_slot_cursor + i) % ctx->shm_arena->slot_count;
         uint32_t expected = ONEHUNDO_SLOT_STATE_FREE;
         if (oh_atomic_u32_cas(&ctx->shm_arena->slots[idx].header.slot_state, &expected, ONEHUNDO_SLOT_STATE_WRITING)) {
@@ -593,12 +781,24 @@ int32_t onehundo_emit_lifecycle_signal(
     if (signal == ONEHUNDO_SIGNAL_FRAME_GAP) {
         oh_atomic_u64_fetch_add(&ctx->frame_gaps_recorded, frame_gap_count ? frame_gap_count : 1U);
     }
-    if (ctx->sock_fd < 0) {
-        return ONEHUNDO_ERR_NOT_CONNECTED;
-    }
 
     len = snprintf(payload, sizeof(payload), "{\"signal\":%u,\"frame_gap_count\":%u}", (unsigned)signal, (unsigned)frame_gap_count);
-    return posix_send_frame(ctx, ONEHUNDO_MSG_LIFECYCLE_SIGNAL, 0U, payload, (uint32_t)len);
+    if (len < 0 || (size_t)len >= sizeof(payload)) {
+        return ONEHUNDO_ERR_BUFFER_TOO_SMALL;
+    }
+
+    posix_poll_acks(ctx);
+    if (ctx->sock_fd < 0 || ctx->ring_count > 0U) {
+        return posix_enqueue_offline(ctx, ONEHUNDO_MSG_LIFECYCLE_SIGNAL, 0U, payload, (uint32_t)len);
+    }
+
+    {
+        int32_t rc = posix_send_frame(ctx, ONEHUNDO_MSG_LIFECYCLE_SIGNAL, 0U, payload, (uint32_t)len);
+        if (rc != ONEHUNDO_OK) {
+            return posix_enqueue_offline(ctx, ONEHUNDO_MSG_LIFECYCLE_SIGNAL, 0U, payload, (uint32_t)len);
+        }
+        return ONEHUNDO_OK;
+    }
 }
 
 int32_t onehundo_get_diagnostics(

@@ -380,6 +380,32 @@ mod tests {
     }
 
     #[test]
+    fn manifest_accepts_and_validates_oap_mapping_fields() {
+        let ok = manifest_with(
+            r#""canonical_game_id": "sony.bloodborne","#,
+            r#""canonical_game_id": "sony.bloodborne", "oap_edition_id": "steam.bbport.pc","#,
+        )
+        .replacen(
+            r#""canonical_achievement_id": "ach_cleric_beast","#,
+            r#""canonical_achievement_id": "ach_cleric_beast", "oap_achievement_id": "ACH_CLERIC_BEAST","#,
+            1,
+        );
+        validate_manifest(&parse_json(&ok).unwrap(), None).expect("valid oap mapping fields");
+
+        let bad_ed = manifest_with(
+            r#""canonical_game_id": "sony.bloodborne","#,
+            r#""canonical_game_id": "sony.bloodborne", "oap_edition_id": "Bad..Edition","#,
+        );
+        assert!(manifest_err(&bad_ed).contains("oap_edition_id"));
+
+        let bad_ach = manifest_with(
+            r#""canonical_achievement_id": "ach_cleric_beast","#,
+            r#""canonical_achievement_id": "ach_cleric_beast", "oap_achievement_id": "has space","#,
+        );
+        assert!(manifest_err(&bad_ach).contains("oap_achievement_id"));
+    }
+
+    #[test]
     fn plane_c_records_cannot_claim_verified_integration_or_competitive() {
         assert_eq!(validate_observation_json_str(&observation("LOCAL", "LOCALLY_OBSERVED", "UNVERIFIED")).unwrap(), 1);
         assert_eq!(validate_observation_json_str(&observation("LOCAL", "PLATFORM_CONFIRMED", "VERIFIED")).unwrap(), 1);

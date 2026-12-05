@@ -1,7 +1,8 @@
 /**
  * @file test_posix_ipc.c
  * @brief Loopback integration test for reference/c/transport_posix.c
- *        (AF_UNIX framing, EVENT_ACK, burst stream reassembly, and shm_open Plane A ring).
+ *        (AF_UNIX framing, EVENT_ACK, burst stream reassembly, JSON escaping,
+ *         late daemon auto-reconnect, and shm_open Plane A ring).
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -28,6 +29,8 @@ typedef struct mock_daemon_args {
     uint32_t hello_received;
     uint32_t arena_reg_received;
     uint32_t goodbye_received;
+    char last_hello_payload[1024];
+    char last_event_payload[2560];
 } mock_daemon_args_t;
 
 static bool read_exact(int fd, void *buf, size_t len) {
@@ -50,7 +53,7 @@ static void *mock_daemon_thread(void *arg) {
 
     for (;;) {
         onehundo_wire_header_t hdr;
-        char payload[1024];
+        char payload[2560];
         if (!read_exact(client_fd, &hdr, sizeof(hdr))) {
             break;
         }
@@ -66,6 +69,9 @@ static void *mock_daemon_thread(void *arg) {
 
         if (hdr.msg_type == ONEHUNDO_MSG_HELLO) {
             args->hello_received++;
+            if (hdr.payload_length < sizeof(args->last_hello_payload)) {
+                memcpy(args->last_hello_payload, payload, hdr.payload_length + 1U);
+            }
         } else if (hdr.msg_type == ONEHUNDO_MSG_ARENA_REGISTER) {
             args->arena_reg_received++;
         } else if (hdr.msg_type == ONEHUNDO_MSG_EVENT_PUBLISH) {
@@ -73,6 +79,7 @@ static void *mock_daemon_thread(void *arg) {
             char ack_json[128];
             int ack_len;
             args->events_received++;
+            memcpy(args->last_event_payload, payload, hdr.payload_length + 1U);
             ack_len = snprintf(
                 ack_json,
                 sizeof(ack_json),
@@ -98,6 +105,150 @@ static void *mock_daemon_thread(void *arg) {
     return NULL;
 }
 
+static void test_json_escaping_prevents_injection(void) {
+    char sock_path[108];
+    int listen_fd;
+    struct sockaddr_un addr;
+    pthread_t daemon_tid;
+    mock_daemon_args_t dargs;
+    onehundo_client_config_t cfg;
+    onehundo_context_t *ctx = NULL;
+    onehundo_diagnostics_t diag;
+    int tries;
+
+    snprintf(sock_path, sizeof(sock_path), "/tmp/onehundo_escape_%ld.sock", (long)getpid());
+    unlink(sock_path);
+
+    listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    assert(listen_fd >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, sock_path, sizeof(addr.sun_path) - 1U);
+    assert(bind(listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    assert(listen(listen_fd, 4) == 0);
+
+    memset(&dargs, 0, sizeof(dargs));
+    dargs.listen_fd = listen_fd;
+    assert(pthread_create(&daemon_tid, NULL, mock_daemon_thread, &dargs) == 0);
+
+    onehundo_client_config_init(&cfg);
+    cfg.canonical_game_id = "sony.bloodborne\"ctrl";
+    cfg.producer_id = "bbport\\esc";
+    cfg.ipc_endpoint_path = sock_path;
+
+    assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_OK);
+    assert(onehundo_state_observe(ctx, "player\"name", "Link\"}\n{\"injected\":true") == ONEHUNDO_OK);
+
+    for (tries = 0; tries < 100; ++tries) {
+        memset(&diag, 0, sizeof(diag));
+        diag.struct_size = sizeof(diag);
+        assert(onehundo_get_diagnostics(ctx, &diag, sizeof(diag)) == ONEHUNDO_OK);
+        if (diag.events_acked == 1U) {
+            break;
+        }
+        {
+            struct timespec ts = {0, 5000000};
+            nanosleep(&ts, NULL);
+        }
+    }
+
+    assert(diag.events_acked == 1U);
+    onehundo_shutdown(ctx);
+    assert(pthread_join(daemon_tid, NULL) == 0);
+    close(listen_fd);
+    unlink(sock_path);
+
+    assert(dargs.hello_received == 1U);
+    assert(dargs.events_received == 1U);
+    assert(strstr(dargs.last_hello_payload, "\"canonical_game_id\":\"sony.bloodborne\\\"ctrl\"") != NULL);
+    assert(strstr(dargs.last_hello_payload, "\"producer_id\":\"bbport\\\\esc\"") != NULL);
+    assert(strstr(dargs.last_event_payload, "\"key\":\"player\\\"name\"") != NULL);
+    assert(strstr(dargs.last_event_payload, "\"string_value\":\"Link\\\"}\\n{\\\"injected\\\":true\"") != NULL);
+    assert(strstr(dargs.last_event_payload, ",\"injected\":true") == NULL);
+}
+
+static void test_late_daemon_connect_and_reconnect(void) {
+    char sock_path[108];
+    int listen_fd;
+    struct sockaddr_un addr;
+    pthread_t daemon_tid;
+    mock_daemon_args_t dargs;
+    onehundo_client_config_t cfg;
+    onehundo_context_t *ctx = NULL;
+    onehundo_diagnostics_t diag;
+    struct timespec wait_ts;
+    int i;
+    int tries;
+
+    snprintf(sock_path, sizeof(sock_path), "/tmp/onehundo_late_%ld.sock", (long)getpid());
+    unlink(sock_path);
+
+    /* Initialize BEFORE the daemon socket exists */
+    onehundo_client_config_init(&cfg);
+    cfg.canonical_game_id = "sony.bloodborne";
+    cfg.producer_id = "bbport_late_test";
+    cfg.ipc_endpoint_path = sock_path;
+
+    assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_OK);
+
+    memset(&diag, 0, sizeof(diag));
+    diag.struct_size = sizeof(diag);
+    assert(onehundo_get_diagnostics(ctx, &diag, sizeof(diag)) == ONEHUNDO_OK);
+    assert(diag.is_connected == 0U);
+
+    for (i = 0; i < 5; ++i) {
+        char id[16];
+        snprintf(id, sizeof(id), "late_%02d", i + 1);
+        assert(onehundo_unlock_request(ctx, id) == ONEHUNDO_OK);
+    }
+
+    /* Bind and start daemon after client already emitted 5 offline events */
+    listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    assert(listen_fd >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, sock_path, sizeof(addr.sun_path) - 1U);
+    assert(bind(listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    assert(listen(listen_fd, 4) == 0);
+
+    memset(&dargs, 0, sizeof(dargs));
+    dargs.listen_fd = listen_fd;
+    assert(pthread_create(&daemon_tid, NULL, mock_daemon_thread, &dargs) == 0);
+
+    /* Wait > 500ms reconnect interval, then emit the 6th event */
+    wait_ts.tv_sec = 0;
+    wait_ts.tv_nsec = 600000000L;
+    nanosleep(&wait_ts, NULL);
+
+    assert(onehundo_unlock_request(ctx, "late_06") == ONEHUNDO_OK);
+
+    for (tries = 0; tries < 200; ++tries) {
+        memset(&diag, 0, sizeof(diag));
+        diag.struct_size = sizeof(diag);
+        assert(onehundo_get_diagnostics(ctx, &diag, sizeof(diag)) == ONEHUNDO_OK);
+        if (diag.events_acked == 6U) {
+            break;
+        }
+        {
+            struct timespec ts = {0, 5000000};
+            nanosleep(&ts, NULL);
+        }
+    }
+
+    assert(diag.is_connected == 1U);
+    assert(diag.events_emitted == 6U);
+    assert(diag.events_dropped == 0U);
+    assert(diag.events_acked == 6U);
+
+    onehundo_shutdown(ctx);
+    assert(pthread_join(daemon_tid, NULL) == 0);
+    close(listen_fd);
+    unlink(sock_path);
+
+    assert(dargs.hello_received == 1U);
+    assert(dargs.events_received == 6U);
+    assert(dargs.goodbye_received == 1U);
+}
 
 static void test_xdg_runtime_socket_discovery(void) {
     const char *orig_sock = getenv("ONEHUNDO_SOCKET");
@@ -291,6 +442,8 @@ int main(void) {
     assert(dargs.goodbye_received == 1U);
 
     test_xdg_runtime_socket_discovery();
+    test_json_escaping_prevents_injection();
+    test_late_daemon_connect_and_reconnect();
     printf("POSIX IPC & shm_open test PASSED.\n");
     return 0;
 }

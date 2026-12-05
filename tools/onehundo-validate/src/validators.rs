@@ -207,6 +207,36 @@ fn is_valid_canonical_id(s: &str) -> bool {
         .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
 }
 
+fn is_valid_oap_edition_id(s: &str) -> bool {
+    if s.is_empty() || s.len() > 120 {
+        return false;
+    }
+    let bytes = s.as_bytes();
+    if !matches!(bytes[0], b'a'..=b'z' | b'0'..=b'9')
+        || !matches!(bytes[bytes.len() - 1], b'a'..=b'z' | b'0'..=b'9')
+    {
+        return false;
+    }
+    let mut prev_sep = false;
+    for &b in bytes {
+        if matches!(b, b'a'..=b'z' | b'0'..=b'9') {
+            prev_sep = false;
+        } else if matches!(b, b'.' | b'_' | b'-') {
+            if prev_sep {
+                return false;
+            }
+            prev_sep = true;
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_valid_oap_achievement_id(s: &str) -> bool {
+    !s.is_empty() && s.chars().count() <= 200 && !s.chars().any(char::is_whitespace)
+}
+
 fn validate_save_locator(
     obj: &BTreeMap<String, JsonValue>,
     format: &str,
@@ -375,6 +405,15 @@ pub fn validate_manifest(val: &JsonValue, archive_entries: Option<&BTreeMap<Stri
     let game_id = req_str(obj, "canonical_game_id", "manifest")?;
     if !is_valid_canonical_id(game_id) {
         return Err(format!("manifest: invalid canonical_game_id '{}'", game_id));
+    }
+
+    if let Some(oap_edition_val) = obj.get("oap_edition_id") {
+        let oap_edition_id = oap_edition_val
+            .as_str()
+            .ok_or_else(|| "manifest: 'oap_edition_id' must be a string".to_string())?;
+        if !is_valid_oap_edition_id(oap_edition_id) {
+            return Err(format!("manifest: invalid oap_edition_id '{}'", oap_edition_id));
+        }
     }
 
     req_str(obj, "title", "manifest")?;
@@ -553,6 +592,14 @@ pub fn validate_manifest(val: &JsonValue, archive_entries: Option<&BTreeMap<Stri
         let ach_id = req_str(a_obj, "canonical_achievement_id", &ctx)?;
         if !is_valid_canonical_id(ach_id) {
             return Err(format!("{}: invalid canonical_achievement_id '{}'", ctx, ach_id));
+        }
+        if let Some(oap_ach_val) = a_obj.get("oap_achievement_id") {
+            let oap_ach_id = oap_ach_val
+                .as_str()
+                .ok_or_else(|| format!("{}: 'oap_achievement_id' must be a string", ctx))?;
+            if !is_valid_oap_achievement_id(oap_ach_id) {
+                return Err(format!("{}: invalid oap_achievement_id '{}'", ctx, oap_ach_id));
+            }
         }
         req_str(a_obj, "title", &ctx)?;
         req_str(a_obj, "description", &ctx)?;
