@@ -148,8 +148,18 @@ python3 conformance/tests/run_conformance.py
 cargo run --manifest-path tools/onehundo-validate/Cargo.toml -- \
   pack path/to/sample.onehundo
 cargo run --manifest-path tools/onehundo-validate/Cargo.toml -- \
+  pack --strict path/to/shipped.onehundo
+cargo run --manifest-path tools/onehundo-validate/Cargo.toml -- \
   sidecar path/to/onehundo.sidecar.json
 ```
+
+`pack --strict` is for packs you ship to players. It also rejects:
+- achievement titles or descriptions with placeholder text (`provisional slot`, `pending oap`, `legacy id`, `placeholder`, `todo`, `tbd`)
+- duplicate achievement titles
+- an enabled `observation` profile with no `rules_file` watcher that is not a template and holds at least one rule. Built-in native importers are exempt: `steam_api` and `psn_trophy` sources, and `nintendo.oot.longshot.pc`.
+- an enabled `memory` profile whose `rules_file` has no `memory_rules`
+
+Plain `pack` checks structure and safety only, so synthetic conformance fixtures still pass.
 
 ---
 

@@ -1,5 +1,5 @@
 use onehundo_validate::validators::{
-    validate_observation_json_str, validate_pack_file, validate_semantic_jsonl_str,
+    validate_observation_json_str, validate_pack_file, validate_pack_file_strict, validate_semantic_jsonl_str,
     validate_sidecar_file, validate_snapshot_zst_file, validate_sparse_jsonl_str,
 };
 use std::env;
@@ -11,18 +11,25 @@ fn print_usage() {
     eprintln!(
         "onehundo-validate v0.1.0\n\
          Usage:\n\
-         \tonehundo-validate pack <file.onehundo>\n\
+         \tonehundo-validate pack [--strict] <file.onehundo>\n\
          \tonehundo-validate semantic <file.oh-events.jsonl>\n\
          \tonehundo-validate sparse <file.oh-sparse.jsonl>\n\
          \tonehundo-validate snapshot <file.oh-snap.zst>\n\
          \tonehundo-validate observation <file.oh-obs.json>\n\
          \tonehundo-validate sidecar <onehundo.sidecar.json>\n\
-         \tonehundo-validate auto <file>"
+         \tonehundo-validate auto <file>\n\
+         \n\
+         \t--strict (pack only): also reject placeholder or duplicate achievement titles,\n\
+         \tand observation/memory profiles with no rules behind them."
     );
 }
 
-fn run_subcommand(mode: &str, path: &Path) -> Result<String, String> {
+fn run_subcommand(mode: &str, path: &Path, strict: bool) -> Result<String, String> {
     match mode {
+        "pack" if strict => {
+            let entries = validate_pack_file_strict(path)?;
+            Ok(format!("VALID pack archive, strict authenticity passed ({} entries verified)", entries))
+        }
         "pack" => {
             let entries = validate_pack_file(path)?;
             Ok(format!("VALID pack archive ({} entries verified)", entries))
@@ -56,17 +63,17 @@ fn run_subcommand(mode: &str, path: &Path) -> Result<String, String> {
         "auto" => {
             let s = path.to_string_lossy().to_ascii_lowercase();
             if s.ends_with(".onehundo") || s.ends_with(".zip") {
-                run_subcommand("pack", path)
+                run_subcommand("pack", path, false)
             } else if s.ends_with(".oh-events.jsonl") {
-                run_subcommand("semantic", path)
+                run_subcommand("semantic", path, false)
             } else if s.ends_with(".oh-sparse.jsonl") {
-                run_subcommand("sparse", path)
+                run_subcommand("sparse", path, false)
             } else if s.ends_with(".oh-snap.zst") {
-                run_subcommand("snapshot", path)
+                run_subcommand("snapshot", path, false)
             } else if s.ends_with(".oh-obs.json") {
-                run_subcommand("observation", path)
+                run_subcommand("observation", path, false)
             } else if s.ends_with(".sidecar.json") {
-                run_subcommand("sidecar", path)
+                run_subcommand("sidecar", path, false)
             } else {
                 Err(format!(
                     "cannot auto-detect artifact type for '{}'",
@@ -88,14 +95,15 @@ fn main() {
         println!("onehundo-validate 0.1.0");
         process::exit(0);
     }
-    if args.len() != 3 {
-        print_usage();
-        process::exit(2);
-    }
-
-    let mode = &args[1];
-    let path = Path::new(&args[2]);
-    match run_subcommand(mode, path) {
+    let (mode, path, strict) = match args.as_slice() {
+        [_, mode, path] => (mode.as_str(), Path::new(path), false),
+        [_, mode, flag, path] if mode == "pack" && flag == "--strict" => (mode.as_str(), Path::new(path), true),
+        _ => {
+            print_usage();
+            process::exit(2);
+        }
+    };
+    match run_subcommand(mode, path, strict) {
         Ok(msg) => {
             println!("[OK] {}: {}", path.display(), msg);
         }
