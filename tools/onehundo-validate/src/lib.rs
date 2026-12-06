@@ -11,7 +11,7 @@ mod tests {
         is_safe_archive_path, is_safe_glob, is_safe_relative_path, is_safe_watch_path_glob,
         validate_manifest, validate_observation_json_str, validate_pack_bytes,
         validate_save_rules_json_str, validate_semantic_jsonl_str, validate_sidecar_bytes,
-        validate_sparse_jsonl_str, MAX_SIDECAR_BYTES,
+        validate_pack_bytes_strict, validate_sparse_jsonl_str, MAX_SIDECAR_BYTES,
     };
 
     /// Minimal stored-entry ZIP builder for deterministic security unit tests.
@@ -473,5 +473,156 @@ mod tests {
         }
         let long_launcher = format!(r#"{{"schema_version":1,"recomp_game_id":"x","launcher":"{}"}}"#, "a".repeat(65));
         assert!(validate_sidecar_bytes(long_launcher.as_bytes()).is_err());
+    }
+
+    const FILE: u32 = 0o100644 << 16;
+
+    /// A save-backed pack shaped like the shipped `sm64.recomp` / `oot.forks` packs.
+    fn real_save_manifest(achievements: &str) -> String {
+        format!(
+            r#"{{
+            "manifest_version": "0.1.0",
+            "pack_id": "test.strict.pack",
+            "canonical_game_id": "test.strict",
+            "title": "Strict Test",
+            "matchers": [{{"matcher_type": "save_path_glob", "value": "**/save.json"}}],
+            "profiles": {{"observation": {{
+                "enabled": true,
+                "sources": [{{"source_type": "save_file", "evidence_class": "LOCALLY_OBSERVED", "file_glob": "**/save.json"}}],"rules_file": "rules/save.json"
+            }}}},
+            "achievements": [{}]
+        }}"#,
+            achievements
+        )
+    }
+
+    fn ach(id: &str, title: &str, description: &str) -> String {
+        format!(
+            r#"{{"canonical_achievement_id": "{}", "title": "{}", "description": "{}", "points": 10,
+                "supported_modes": ["STANDARD"], "minimum_trust_tier": "LOCAL"}}"#,
+            id, title, description
+        )
+    }
+
+    fn save_rules(watcher: &str) -> String {
+        format!(
+            r#"{{"schema_version": "0.1.0", "canonical_game_id": "test.strict", "watchers": [{}]}}"#,
+            watcher
+        )
+    }
+
+    const REAL_WATCHER: &str = r#"{"id": "main", "source_type": "save_file", "format": "json", "file_glob": "**/save.json",
+        "achievement_rules": [{"achievement_id": "ach_one", "conditions": [{"path": "flags.one", "value_type": "bool", "op": "==", "value": true}]}]}"#;
+    const TEMPLATE_WATCHER: &str = r#"{"id": "tmpl", "source_type": "save_file", "format": "template", "file_glob": "**/save.json",
+        "placeholder_template": true}"#;
+
+    fn strict(manifest: &str, extra: &[(&str, &str)]) -> Result<usize, String> {
+        let mut entries: Vec<(&str, &[u8], u32, u16)> = vec![("manifest.json", manifest.as_bytes(), FILE, 0)];
+        entries.extend(extra.iter().map(|(n, d)| (*n, d.as_bytes(), FILE, 0)));
+        let zip = build_test_zip(&entries);
+        validate_pack_bytes(&zip).expect("default mode accepts every strict test pack");
+        validate_pack_bytes_strict(&zip)
+    }
+
+    #[test]
+    fn strict_passes_real_packs() {
+        let rules = save_rules(REAL_WATCHER);
+        let two = format!("{},{}", ach("ach_one", "Inside the Deku Tree", "Obtain the Kokiri Emerald."), ach("ach_two", "Dodongo's Cavern", "Obtain the Goron Ruby."));
+        assert_eq!(strict(&real_save_manifest(&two), &[("rules/save.json", &rules)]).unwrap(), 2);
+        // A real watcher alongside a template one (as in `nintendo.oot.forks`) is backed.
+        let mixed = save_rules(&format!("{},{}", REAL_WATCHER, TEMPLATE_WATCHER));
+        assert!(strict(&real_save_manifest(&two), &[("rules/save.json", &mixed)]).is_ok());
+        // Plane B packs with a semantic profile only, like bbport, have nothing more to check.
+        assert!(strict(VALID_MANIFEST, &[]).is_ok());
+        // "Toadstool" and "Stubborn" are words, not `todo` / `stub` markers.
+        let words = real_save_manifest(&ach("ach_one", "Toadstool Hunter", "Find every Toadstool."));
+        assert!(strict(&words, &[("rules/save.json", &rules)]).is_ok());
+    }
+
+    #[test]
+    fn strict_rejects_placeholder_achievement_text() {
+        let rules = save_rules(REAL_WATCHER);
+        for (title, description, needle) in [
+            ("The Old Hunters DLC (slot 1)", "Provisional slot pending OAP Old Hunters DLC trophy 34 reconciliation.", "provisional slot"),
+            ("The Old Hunters DLC (legacy id d01)", "Defeat the boss.", "legacy id"),
+            ("Boss", "Pending OAP mapping.", "pending oap"),
+            ("TODO", "Defeat the boss.", "todo"),
+            ("Boss", "Reward: TBD.", "tbd"),
+            ("Placeholder achievement", "Defeat the boss.", "placeholder"),
+        ] {
+            let m = real_save_manifest(&ach("ach_one", title, description));
+            let err = strict(&m, &[("rules/save.json", &rules)]).unwrap_err();
+            assert!(err.contains(needle) && err.contains("ach_one"), "{} -> {}", needle, err);
+        }
+    }
+
+    #[test]
+    fn strict_rejects_duplicate_titles() {
+        let rules = save_rules(REAL_WATCHER);
+        let dup = format!("{},{}", ach("ach_one", "Boss Down", "Defeat the first boss."), ach("ach_two", " boss down ", "Defeat the second boss."));
+        let err = strict(&real_save_manifest(&dup), &[("rules/save.json", &rules)]).unwrap_err();
+        assert!(err.contains("duplicate title") && err.contains("ach_two") && err.contains("ach_one"), "{}", err);
+    }
+
+    #[test]
+    fn strict_rejects_unbacked_observation_profile() {
+        let m = real_save_manifest(&ach("ach_one", "Boss Down", "Defeat the boss."));
+        // Template-only rules (the 0.1.x starter packs) and a missing rules_file are both unbacked.
+        let tmpl = save_rules(TEMPLATE_WATCHER);
+        let err = strict(&m, &[("rules/save.json", &tmpl)]).unwrap_err();
+        assert!(err.contains("profiles.observation"), "{}", err);
+        let no_rules = m.replacen(r#","rules_file": "rules/save.json""#, "", 1);
+        assert_ne!(no_rules, m);
+        assert!(strict(&no_rules, &[]).unwrap_err().contains("profiles.observation"));
+        // A non-template watcher with no rules backs nothing either.
+        let empty = save_rules(r#"{"id": "bare", "source_type": "save_file", "format": "json", "file_glob": "**/save.json"}"#);
+        assert!(strict(&m, &[("rules/save.json", &empty)]).unwrap_err().contains("profiles.observation"));
+    }
+
+    #[test]
+    fn strict_accepts_built_in_native_importers() {
+        let m = real_save_manifest(&ach("ach_one", "Boss Down", "Defeat the boss."));
+        let no_rules = m.replacen(r#","rules_file": "rules/save.json""#, "", 1);
+        // Longshot's progress.sav importer is keyed by game.
+        let longshot = no_rules.replace("\"test.strict\"", "\"nintendo.oot.longshot.pc\"");
+        assert!(strict(&longshot, &[]).is_ok());
+        // Goldberg (`steam_api`) and TrophyDir (`psn_trophy`) are keyed by source type.
+        for source in ["steam_api", "psn_trophy"] {
+            let native = no_rules.replacen(r#""source_type": "save_file""#, &format!(r#""source_type": "{}""#, source), 1);
+            assert!(strict(&native, &[]).is_ok(), "{}", source);
+        }
+        // A save_file source next to a native one still needs its rules.
+        let mixed = no_rules.replacen(
+            r#""sources": [{"#,
+            r#""sources": [{"source_type": "steam_api", "evidence_class": "LOCALLY_OBSERVED"}, {"#,
+            1,
+        );
+        assert!(strict(&mixed, &[]).unwrap_err().contains("profiles.observation"));
+    }
+
+    #[test]
+    fn strict_rejects_memory_profile_without_rules() {
+        let memory_manifest = |rules_file: &str| {
+            VALID_MANIFEST.replacen(
+                r#""profiles": {"semantic": {"enabled": true, "producer_ids": ["bbport_pc"]}}"#,
+                &format!(
+                    r#""profiles": {{"memory": {{"enabled": true, "architecture": "snes", "regions": [{{"region_name": "WRAM", "guest_base_address": "0x7e0000", "size_bytes": 512}}]{}}}}}"#,
+                    rules_file
+                ),
+                1,
+            )
+        };
+        let with_rules = memory_manifest(r#", "rules_file": "rules/memory.json""#);
+        let one = r#"{"memory_rules": [{"achievement_id": "ach_cleric_beast", "conditions": [{"region_id": 0, "address": "0x10", "size": "u8", "op": "==", "value": 1}]}]}"#;
+        assert!(strict(&with_rules, &[("rules/memory.json", one)]).is_ok());
+        for (label, manifest, extra) in [
+            ("no rules_file", memory_manifest(""), vec![]),
+            ("empty memory_rules", with_rules.clone(), vec![("rules/memory.json", r#"{"memory_rules": []}"#)]),
+            ("missing file", with_rules.clone(), vec![]),
+            ("stats only", with_rules.clone(), vec![("rules/memory.json", r#"{"memory_stats": [{"stat_key": "x"}]}"#)]),
+        ] {
+            let err = strict(&manifest, &extra).expect_err(label);
+            assert!(err.contains("profiles.memory"), "{}: {}", label, err);
+        }
     }
 }

@@ -703,7 +703,8 @@ fn validate_signature_block(s_obj: &BTreeMap<String, JsonValue>) -> Result<(), S
     Ok(())
 }
 
-pub fn validate_pack_bytes(bytes: &[u8]) -> Result<usize, String> {
+/// Archive + manifest checks shared by the default and `--strict` pack modes.
+fn read_valid_pack(bytes: &[u8]) -> Result<(BTreeMap<String, Vec<u8>>, JsonValue), String> {
     let entries = read_and_validate_zip(bytes)?;
     let manifest_bytes = entries
         .get("manifest.json")
@@ -712,12 +713,149 @@ pub fn validate_pack_bytes(bytes: &[u8]) -> Result<usize, String> {
         .map_err(|_| "manifest.json is not valid UTF-8".to_string())?;
     let manifest_val = parse_json(manifest_str).map_err(|e| format!("manifest.json: {}", e))?;
     validate_manifest(&manifest_val, Some(&entries))?;
-    Ok(entries.len())
+    Ok((entries, manifest_val))
+}
+
+pub fn validate_pack_bytes(bytes: &[u8]) -> Result<usize, String> {
+    Ok(read_valid_pack(bytes)?.0.len())
 }
 
 pub fn validate_pack_file(path: &Path) -> Result<usize, String> {
     let bytes = fs::read(path).map_err(|e| format!("failed to read '{}': {}", path.display(), e))?;
     validate_pack_bytes(&bytes)
+}
+
+/// Phrases that mark an achievement as a stand-in rather than a real list entry (`--strict`).
+const PLACEHOLDER_PHRASES: &[&str] = &["provisional slot", "pending oap", "legacy id", "placeholder"];
+/// Whole words that mark unfinished text (`--strict`); matched as tokens so "Toadstool" never trips "todo".
+const PLACEHOLDER_WORDS: &[&str] = &["todo", "tbd"];
+/// Observation sources read by the client's built-in native importers, which need no `rules_file`:
+/// `steam_api` (Goldberg/GSE `achievements.json`) and `psn_trophy` (RPCS3/shadPS4 trophy directories).
+const NATIVE_IMPORTER_SOURCE_TYPES: &[&str] = &["steam_api", "psn_trophy"];
+/// Games whose `progress.sav` the client's built-in Longshot importer parses without a `rules_file`.
+const NATIVE_IMPORTER_GAME_IDS: &[&str] = &["nintendo.oot.longshot.pc"];
+
+fn placeholder_hit(text: &str) -> Option<&'static str> {
+    let lower = text.to_ascii_lowercase();
+    if let Some(p) = PLACEHOLDER_PHRASES.iter().find(|p| lower.contains(*p)) {
+        return Some(p);
+    }
+    lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .find_map(|tok| PLACEHOLDER_WORDS.iter().find(|w| **w == tok).copied())
+}
+
+fn entry_json(entries: &BTreeMap<String, Vec<u8>>, path: &str) -> Option<JsonValue> {
+    let bytes = entries.get(path)?;
+    parse_json(std::str::from_utf8(bytes).ok()?).ok()
+}
+
+/// Whether a save rules document has a watcher that can unlock or track anything:
+/// not `format: "template"`, not `placeholder_template`, and with at least one rule.
+fn has_real_save_watcher(rules: &JsonValue) -> bool {
+    let watchers = rules.as_object().and_then(|o| o.get("watchers")).and_then(|v| v.as_array());
+    watchers.unwrap_or(&[]).iter().filter_map(|w| w.as_object()).any(|w| {
+        let template = w.get("format").and_then(|v| v.as_str()) == Some("template")
+            || w.get("placeholder_template").and_then(|v| v.as_bool()) == Some(true);
+        let has_rules = ["achievement_rules", "stat_rules"]
+            .iter()
+            .any(|k| w.get(*k).and_then(|v| v.as_array()).is_some_and(|a| !a.is_empty()));
+        !template && has_rules
+    })
+}
+
+/// Authenticity checks for shipped packs (`onehundo-validate pack --strict`), run on a manifest
+/// that already passed [`validate_manifest`]. Returns every problem found, not just the first.
+/// The default `pack` mode never runs these, so synthetic conformance fixtures stay valid.
+pub fn check_pack_authenticity(manifest: &JsonValue, entries: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
+    let mut problems = Vec::new();
+    let Some(obj) = manifest.as_object() else {
+        return vec!["manifest.json must be a JSON object".into()];
+    };
+    let game_id = obj.get("canonical_game_id").and_then(|v| v.as_str()).unwrap_or("");
+
+    let mut seen_titles: HashMap<String, String> = HashMap::new();
+    let achievements = obj.get("achievements").and_then(|v| v.as_array()).unwrap_or(&[]);
+    for ach in achievements.iter().filter_map(|a| a.as_object()) {
+        let id = ach.get("canonical_achievement_id").and_then(|v| v.as_str()).unwrap_or("?");
+        for field in ["title", "description"] {
+            let text = ach.get(field).and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(hit) = placeholder_hit(text) {
+                problems.push(format!("achievement '{}': {} contains placeholder text '{}': {:?}", id, field, hit, text));
+            }
+        }
+        let title = ach.get("title").and_then(|v| v.as_str()).unwrap_or("");
+        let key = title.trim().to_lowercase();
+        match seen_titles.get(&key) {
+            Some(first) => problems.push(format!(
+                "achievement '{}': duplicate title {:?} (also used by '{}')",
+                id, title, first
+            )),
+            None => {
+                seen_titles.insert(key, id.to_string());
+            }
+        }
+    }
+
+    let profiles = obj.get("profiles").and_then(|v| v.as_object());
+    let enabled = |name: &str| {
+        profiles
+            .and_then(|p| p.get(name))
+            .and_then(|p| p.as_object())
+            .filter(|p| p.get("enabled").and_then(|v| v.as_bool()) == Some(true))
+    };
+
+    if let Some(obs) = enabled("observation") {
+        let rules_backed = obs
+            .get("rules_file")
+            .and_then(|v| v.as_str())
+            .and_then(|p| entry_json(entries, p))
+            .is_some_and(|r| has_real_save_watcher(&r));
+        let sources = obs.get("sources").and_then(|v| v.as_array()).unwrap_or(&[]);
+        let native_sources = !sources.is_empty()
+            && sources.iter().all(|s| {
+                let t = s.as_object().and_then(|o| o.get("source_type")).and_then(|v| v.as_str());
+                t.is_some_and(|t| NATIVE_IMPORTER_SOURCE_TYPES.contains(&t))
+            });
+        let native_game = NATIVE_IMPORTER_GAME_IDS.contains(&game_id);
+        if !(rules_backed || native_sources || native_game) {
+            problems.push(
+                "profiles.observation is enabled but has no rules_file with a non-template watcher \
+                 holding at least one rule, and no built-in native importer covers it"
+                    .into(),
+            );
+        }
+    }
+
+    if let Some(mem) = enabled("memory") {
+        let rule_count = mem
+            .get("rules_file")
+            .and_then(|v| v.as_str())
+            .and_then(|p| entry_json(entries, p))
+            .and_then(|r| r.as_object().and_then(|o| o.get("memory_rules")).and_then(|v| v.as_array()).map(|a| a.len()))
+            .unwrap_or(0);
+        if rule_count == 0 {
+            problems.push("profiles.memory is enabled but has no rules_file with at least one memory_rules entry".into());
+        }
+    }
+
+    problems
+}
+
+/// [`validate_pack_bytes`] plus [`check_pack_authenticity`] (`onehundo-validate pack --strict`).
+pub fn validate_pack_bytes_strict(bytes: &[u8]) -> Result<usize, String> {
+    let (entries, manifest) = read_valid_pack(bytes)?;
+    let problems = check_pack_authenticity(&manifest, &entries);
+    if problems.is_empty() {
+        Ok(entries.len())
+    } else {
+        Err(format!("strict: {} problem(s): {}", problems.len(), problems.join("; ")))
+    }
+}
+
+pub fn validate_pack_file_strict(path: &Path) -> Result<usize, String> {
+    let bytes = fs::read(path).map_err(|e| format!("failed to read '{}': {}", path.display(), e))?;
+    validate_pack_bytes_strict(&bytes)
 }
 
 pub fn validate_semantic_jsonl_str(content: &str) -> Result<usize, String> {
