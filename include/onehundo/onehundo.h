@@ -9,6 +9,14 @@
  * Invariant: Must compile under -std=c99 -pedantic -Wall -Wextra -Werror
  * with zero OS or third-party headers (<stdint.h>, <stddef.h>, <stdbool.h> only).
  *
+ * Local-first guarantee: the daemon (onehundod) evaluates .onehundo packs
+ * entirely on the player's machine and records unlocks in a local journal.
+ * No login, account or network connection is needed, and nothing in this API
+ * sends data off the machine: calls only reach the local daemon over IPC or
+ * shared memory, and they fail open when it is not running. Cloud sync happens
+ * only after the player signs in to the daemon. `onehundod --offline` turns
+ * off every outbound request. There is no telemetry.
+ *
  * Copyright (c) 2026 OneHundo.org
  * SPDX-License-Identifier: MIT OR Apache-2.0
  */

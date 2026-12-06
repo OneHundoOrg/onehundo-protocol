@@ -1,6 +1,6 @@
 use onehundo_validate::validators::{
     validate_observation_json_str, validate_pack_file, validate_semantic_jsonl_str,
-    validate_snapshot_zst_file, validate_sparse_jsonl_str,
+    validate_sidecar_file, validate_snapshot_zst_file, validate_sparse_jsonl_str,
 };
 use std::env;
 use std::fs;
@@ -16,6 +16,7 @@ fn print_usage() {
          \tonehundo-validate sparse <file.oh-sparse.jsonl>\n\
          \tonehundo-validate snapshot <file.oh-snap.zst>\n\
          \tonehundo-validate observation <file.oh-obs.json>\n\
+         \tonehundo-validate sidecar <onehundo.sidecar.json>\n\
          \tonehundo-validate auto <file>"
     );
 }
@@ -48,6 +49,10 @@ fn run_subcommand(mode: &str, path: &Path) -> Result<String, String> {
             let count = validate_observation_json_str(&text)?;
             Ok(format!("VALID observation file ({} records verified)", count))
         }
+        "sidecar" => {
+            let game = validate_sidecar_file(path)?;
+            Ok(format!("VALID sidecar (matches '{}')", game))
+        }
         "auto" => {
             let s = path.to_string_lossy().to_ascii_lowercase();
             if s.ends_with(".onehundo") || s.ends_with(".zip") {
@@ -60,6 +65,8 @@ fn run_subcommand(mode: &str, path: &Path) -> Result<String, String> {
                 run_subcommand("snapshot", path)
             } else if s.ends_with(".oh-obs.json") {
                 run_subcommand("observation", path)
+            } else if s.ends_with(".sidecar.json") {
+                run_subcommand("sidecar", path)
             } else {
                 Err(format!(
                     "cannot auto-detect artifact type for '{}'",

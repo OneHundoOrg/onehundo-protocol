@@ -10,7 +10,8 @@ mod tests {
     use super::validators::{
         is_safe_archive_path, is_safe_glob, is_safe_relative_path, is_safe_watch_path_glob,
         validate_manifest, validate_observation_json_str, validate_pack_bytes,
-        validate_save_rules_json_str, validate_semantic_jsonl_str, validate_sparse_jsonl_str,
+        validate_save_rules_json_str, validate_semantic_jsonl_str, validate_sidecar_bytes,
+        validate_sparse_jsonl_str, MAX_SIDECAR_BYTES,
     };
 
     /// Minimal stored-entry ZIP builder for deterministic security unit tests.
@@ -417,5 +418,60 @@ mod tests {
             let err = validate_observation_json_str(&observation("LOCAL", evidence, "VERIFIED")).unwrap_err();
             assert!(err.contains("PLATFORM_CONFIRMED"), "{}: {}", evidence, err);
         }
+    }
+
+    #[test]
+    fn accepts_valid_sidecars() {
+        let full = br#"{"schema_version":1,"launcher":"decomp-buddy","recomp_game_id":"banjorecomp",
+            "canonical_game_id":"rare.banjo_kazooie","executable":"BanjoRecompiled","save_dir":"saves/slot_1"}"#;
+        assert_eq!(validate_sidecar_bytes(full).unwrap(), "banjorecomp");
+        let canonical_only = br#"{"schema_version":1,"canonical_game_id":"rare.banjo_kazooie","save_dir":"/home/p/.local/share/BK"}"#;
+        assert_eq!(validate_sidecar_bytes(canonical_only).unwrap(), "rare.banjo_kazooie");
+        // `..` inside a name is not a traversal segment.
+        assert!(validate_sidecar_bytes(br#"{"schema_version":1,"recomp_game_id":"x","save_dir":"saves..old"}"#).is_ok());
+    }
+
+    #[test]
+    fn rejects_bad_schema_version() {
+        for body in [
+            r#"{"schema_version":2,"recomp_game_id":"banjorecomp"}"#,
+            r#"{"schema_version":"1","recomp_game_id":"banjorecomp"}"#,
+            r#"{"schema_version":1.0,"recomp_game_id":"banjorecomp"}"#,
+            r#"{"recomp_game_id":"banjorecomp"}"#,
+        ] {
+            assert!(validate_sidecar_bytes(body.as_bytes()).is_err(), "accepted {}", body);
+        }
+    }
+
+    #[test]
+    fn rejects_save_dir_traversal_and_nul() {
+        // JSON-escaped values: `\\` is one backslash, `\u0000` a NUL byte.
+        for dir in ["..", "../saves", "saves/../../etc", r"saves\\..\\x", r"C:\\Games\\..\\x", r"saves\u0000x"] {
+            let body = format!(r#"{{"schema_version":1,"recomp_game_id":"banjorecomp","save_dir":"{}"}}"#, dir);
+            let err = validate_sidecar_bytes(body.as_bytes()).expect_err(dir);
+            assert!(err.contains("save_dir"), "{} rejected for another reason: {}", dir, err);
+        }
+    }
+
+    #[test]
+    fn rejects_oversized_and_malformed_sidecars() {
+        let mut big = br#"{"schema_version":1,"recomp_game_id":"banjorecomp","launcher":"x"}"#.to_vec();
+        big.resize(MAX_SIDECAR_BYTES + 1, b' ');
+        assert!(validate_sidecar_bytes(&big).unwrap_err().contains("exceeds"));
+        let mut at_limit = br#"{"schema_version":1,"recomp_game_id":"banjorecomp"}"#.to_vec();
+        at_limit.resize(MAX_SIDECAR_BYTES, b' ');
+        assert!(validate_sidecar_bytes(&at_limit).is_ok(), "exactly 64 KiB is allowed");
+
+        for body in [
+            r#"{"schema_version":1,"launcher":"quiver"}"#,
+            r#"{"schema_version":1,"recomp_game_id":"x","extra":true}"#,
+            r#"{"schema_version":1,"canonical_game_id":"Rare.Banjo"}"#,
+            r#"{"schema_version":1,"recomp_game_id":""}"#,
+            r#"[{"schema_version":1,"recomp_game_id":"x"}]"#,
+        ] {
+            assert!(validate_sidecar_bytes(body.as_bytes()).is_err(), "accepted {}", body);
+        }
+        let long_launcher = format!(r#"{{"schema_version":1,"recomp_game_id":"x","launcher":"{}"}}"#, "a".repeat(65));
+        assert!(validate_sidecar_bytes(long_launcher.as_bytes()).is_err());
     }
 }

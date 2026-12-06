@@ -13,6 +13,8 @@ This guide explains how developers of emulators, recompilations, source ports, a
 | Native source ports & decompilations (e.g. `bbport`) | **Plane B** | `onehundo_stat_set()`, `onehundo_stat_inc()`, `onehundo_unlock_request()`. |
 | Unmodified PC games & external save scanners | **Plane C** | File save scanners emitting observation records to `onehundod`. |
 
+Launchers and build tools that start games (and do not instrument them) report the running game to the daemon over loopback HTTP, or drop an `onehundo.sidecar.json` beside the build. See the [Launcher Integration Guide](launchers.md).
+
 ---
 
 ## Plane B Quickstart (Native Source Ports / Decompilations)

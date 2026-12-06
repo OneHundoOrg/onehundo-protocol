@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "launcher": "decomp-buddy",
+  "recomp_game_id": "banjorecomp",
+  "canonical_game_id": "rare.banjo_kazooie",
+  "executable": "BanjoRecompiled",
+  "save_dir": "saves"
+}

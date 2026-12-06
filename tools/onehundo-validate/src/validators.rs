@@ -973,3 +973,101 @@ pub fn validate_observation_json_str(content: &str) -> Result<usize, String> {
     }
     Ok(records.len())
 }
+
+/// `onehundo.sidecar.json` (`schemas/pack/sidecar.schema.json`): files above this size are ignored.
+pub const MAX_SIDECAR_BYTES: usize = 65_536;
+const SIDECAR_FIELDS: &[&str] = &[
+    "schema_version",
+    "launcher",
+    "recomp_game_id",
+    "canonical_game_id",
+    "executable",
+    "save_dir",
+];
+
+fn optional_sidecar_str<'a>(
+    obj: &'a BTreeMap<String, JsonValue>,
+    key: &str,
+    max_chars: usize,
+) -> Result<Option<&'a str>, String> {
+    match obj.get(key) {
+        None => Ok(None),
+        Some(v) => {
+            let s = v
+                .as_str()
+                .ok_or_else(|| format!("sidecar: '{}' must be a string", key))?;
+            let n = s.chars().count();
+            if n == 0 || n > max_chars {
+                return Err(format!("sidecar: '{}' must be 1..{} characters", key, max_chars));
+            }
+            Ok(Some(s))
+        }
+    }
+}
+
+/// Validates an `onehundo.sidecar.json` exactly as the schema and the client daemon accept it.
+/// Returns the identifier the daemon matches on (`recomp_game_id`, else `canonical_game_id`).
+pub fn validate_sidecar_bytes(bytes: &[u8]) -> Result<String, String> {
+    if bytes.len() > MAX_SIDECAR_BYTES {
+        return Err(format!(
+            "sidecar: {} bytes exceeds the {} byte limit",
+            bytes.len(),
+            MAX_SIDECAR_BYTES
+        ));
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| "sidecar: not valid UTF-8".to_string())?;
+    let val = parse_json(text).map_err(|e| format!("sidecar json: {}", e))?;
+    let obj = val
+        .as_object()
+        .ok_or_else(|| "sidecar: expected a JSON object".to_string())?;
+    if let Some(unknown) = obj.keys().find(|k| !SIDECAR_FIELDS.contains(&k.as_str())) {
+        return Err(format!("sidecar: unknown field '{}'", unknown));
+    }
+    match obj.get("schema_version") {
+        Some(JsonValue::Int(1)) => {}
+        Some(other) => {
+            return Err(format!("sidecar: schema_version must be the integer 1 (got {:?})", other))
+        }
+        None => return Err("sidecar: missing schema_version".into()),
+    }
+    optional_sidecar_str(obj, "launcher", 64)?;
+    let recomp = optional_sidecar_str(obj, "recomp_game_id", 128)?;
+    let canonical = match obj.get("canonical_game_id") {
+        None => None,
+        Some(v) => {
+            let s = v
+                .as_str()
+                .ok_or_else(|| "sidecar: 'canonical_game_id' must be a string".to_string())?;
+            if !is_valid_canonical_id(s) {
+                return Err(format!("sidecar: invalid canonical_game_id '{}'", s));
+            }
+            Some(s)
+        }
+    };
+    optional_sidecar_str(obj, "executable", 256)?;
+    if let Some(dir) = optional_sidecar_str(obj, "save_dir", 256)? {
+        if dir.contains('\0') {
+            return Err("sidecar: save_dir must not contain NUL bytes".into());
+        }
+        if dir.split(['/', '\\']).any(|seg| seg == "..") {
+            return Err(format!("sidecar: save_dir '{}' must not contain '..' segments", dir));
+        }
+    }
+    recomp
+        .or(canonical)
+        .map(str::to_string)
+        .ok_or_else(|| "sidecar: needs recomp_game_id or canonical_game_id".into())
+}
+
+pub fn validate_sidecar_file(path: &Path) -> Result<String, String> {
+    let meta = fs::metadata(path).map_err(|e| format!("failed to stat '{}': {}", path.display(), e))?;
+    if meta.len() > MAX_SIDECAR_BYTES as u64 {
+        return Err(format!(
+            "sidecar: {} bytes exceeds the {} byte limit",
+            meta.len(),
+            MAX_SIDECAR_BYTES
+        ));
+    }
+    let bytes = fs::read(path).map_err(|e| format!("failed to read '{}': {}", path.display(), e))?;
+    validate_sidecar_bytes(&bytes)
+}

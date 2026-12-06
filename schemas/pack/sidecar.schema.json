@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.onehundo.org/v0.1.0/pack/sidecar.schema.json",
+  "title": "OneHundo Game Sidecar (onehundo.sidecar.json)",
+  "description": "Hint a launcher or build tool places beside a game binary (or in the folder the game starts from) so the local daemon recognises the game however it is launched. Files larger than 65536 bytes are ignored. The daemon looks beside the running executable first, then in the process's working directory; a sidecar found only through the working directory applies only when it names an executable that equals the process's binary name exactly (case-insensitive, no wildcards). A relative save_dir resolves against the sidecar's folder. A sidecar only identifies a game: it never changes trust_tier, evidence_class, verification_state or trust_classification.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version"],
+  "anyOf": [
+    { "required": ["recomp_game_id"] },
+    { "required": ["canonical_game_id"] }
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Sidecar format version. Any other value makes the file ignored."
+    },
+    "launcher": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Short name of the launcher or build tool (e.g. decomp-buddy, quiver). Pack matchers may be scoped to it."
+    },
+    "recomp_game_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Port or recompilation identifier matched against pack recomp_game_id matchers (case-insensitive)."
+    },
+    "canonical_game_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,127}$",
+      "description": "OneHundo canonical game ID, matched when no stronger matcher applies."
+    },
+    "executable": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "description": "The game's binary name. When present, only a process whose binary name equals it exactly (case-insensitive; a path is reduced to its last segment) is treated as the game. Required in practice when the sidecar is discovered through the working directory."
+    },
+    "save_dir": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000]*$",
+      "not": { "pattern": "(^|[/\\\\])\\.\\.([/\\\\]|$)" },
+      "description": "Save directory to watch. Relative paths resolve against the sidecar's folder; absolute paths are kept. NUL bytes and '..' path segments are rejected."
+    }
+  }
+}

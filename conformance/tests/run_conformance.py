@@ -9,6 +9,8 @@ End-to-end conformance runner for onehundo-protocol:
    conformance/fixtures/packs/signed/expected.json with the pure-Python reference.
 5. Checks TRUSTED vs. SELF_REPORTED cases (daemon and platform rules) and sync envelopes that
    carry trust_classification and provenance against the OpenAPI contract.
+6. Checks onehundo.sidecar.json fixtures: the schema and onehundo-validate must agree on each one,
+   and files over 64 KiB are rejected.
 """
 
 import json
@@ -526,6 +528,70 @@ def check_trust_classification() -> None:
     print(f"[OK] Verified {len(cases)} trust classification cases and {len(envelopes['invalid_events']) + 1} sync envelope fixtures")
 
 
+SIDECAR_MAX_BYTES = 65_536
+
+
+def _sidecar_schema_errors(doc, schema) -> list:
+    """The keywords sidecar.schema.json uses, evaluated strictly (no jsonschema dependency)."""
+    if not isinstance(doc, dict):
+        return ["not an object"]
+    errors = []
+    props = schema["properties"]
+    if schema.get("additionalProperties") is False:
+        errors += [f"unknown field {k}" for k in doc if k not in props]
+    errors += [f"missing {k}" for k in schema["required"] if k not in doc]
+    if not any(all(k in doc for k in alt["required"]) for alt in schema["anyOf"]):
+        errors.append("anyOf: no game identifier")
+    for key, rule in props.items():
+        if key not in doc:
+            continue
+        v = doc[key]
+        if rule["type"] == "integer":
+            if type(v) is not int:
+                errors.append(f"{key}: not an integer")
+                continue
+        elif not isinstance(v, str):
+            errors.append(f"{key}: not a string")
+            continue
+        if "const" in rule and v != rule["const"]:
+            errors.append(f"{key}: const")
+        if "minLength" in rule and len(v) < rule["minLength"]:
+            errors.append(f"{key}: minLength")
+        if "maxLength" in rule and len(v) > rule["maxLength"]:
+            errors.append(f"{key}: maxLength")
+        if "pattern" in rule and not re.search(rule["pattern"], v):
+            errors.append(f"{key}: pattern")
+        if "not" in rule and re.search(rule["not"]["pattern"], v):
+            errors.append(f"{key}: not.pattern")
+    return errors
+
+
+def check_sidecar_contract() -> None:
+    schema = json.loads((ROOT / "schemas" / "pack" / "sidecar.schema.json").read_text(encoding="utf-8"))
+    assert schema["$id"] == "https://schemas.onehundo.org/v0.1.0/pack/sidecar.schema.json"
+    assert schema["additionalProperties"] is False and schema["required"] == ["schema_version"]
+    assert schema["properties"]["schema_version"]["const"] == 1
+    base = ROOT / "conformance" / "fixtures" / "sidecar"
+    valid = sorted((base / "valid").glob("*.sidecar.json"))
+    invalid = sorted((base / "invalid").glob("*.sidecar.json"))
+    assert valid and invalid, "sidecar fixtures missing"
+    for f in valid + invalid:
+        expect_ok = f.parent.name == "valid"
+        errors = _sidecar_schema_errors(json.loads(f.read_text(encoding="utf-8")), schema)
+        assert (not errors) == expect_ok, f"{f.name}: schema verdict {errors or 'valid'} disagrees with fixture folder"
+        run_validator("auto", f, expect_ok=expect_ok)
+
+    with tempfile.TemporaryDirectory() as td:
+        doc = b'{"schema_version":1,"recomp_game_id":"banjorecomp"}'
+        at_limit = Path(td) / "at_limit.sidecar.json"
+        at_limit.write_bytes(doc.ljust(SIDECAR_MAX_BYTES, b" "))
+        run_validator("sidecar", at_limit, expect_ok=True)
+        oversized = Path(td) / "oversized.sidecar.json"
+        oversized.write_bytes(doc.ljust(SIDECAR_MAX_BYTES + 1, b" "))
+        run_validator("sidecar", oversized, expect_ok=False)
+    print(f"[OK] Verified {len(valid)} valid and {len(invalid) + 1} rejected onehundo.sidecar.json cases (schema and validator agree)")
+
+
 def main() -> int:
     check_json_schemas()
     check_openapi_spec()
@@ -535,6 +601,7 @@ def main() -> int:
     check_pack_signatures()
     check_official_keyring()
     check_trust_classification()
+    check_sidecar_contract()
     print("ALL CONFORMANCE CHECKS PASSED.")
     return 0
 

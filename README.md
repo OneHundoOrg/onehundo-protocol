@@ -23,6 +23,7 @@ This repository is public under `MIT OR Apache-2.0`. Its [GitHub Discussions](ht
    - **[`onehundo-platform`](https://github.com/OneHundoOrg/onehundo-platform)** *(Private, Proprietary)*: Global registry, identity, Open Achievement Protocol (OAP) catalog, pack registry/projection, `/v1/*` cloud sync, and web UI (`onehundo.org`).
 3. **Commit-before-Ack:** The local client daemon commits critical game events to durable non-volatile storage before issuing an acknowledgement to the game runtime.
 4. **Receipt vs. Acceptance:** Transport ingestion success (`RECEIVED` | `DUPLICATE`) is strictly separated from progression validation decisions (`ACCEPTED` | `PENDING_REVIEW` | `REJECTED`).
+5. **Local-first, no account, no telemetry:** `onehundod` loads `.onehundo` packs and evaluates every achievement on the player's machine. Unlocks, stats and history live in a local SQLite journal and work with no login, no account and no network. The daemon sends nothing until the player signs in to sync. Run `onehundod --offline` to rule out every outbound request, even with a `platform_url` or credentials on disk. There are no analytics or usage pings. The one other request the client makes is the desktop app's update check, which fetches a public release file with no player data and can be turned off. Launchers integrate over loopback only (`127.0.0.1:19850`, see [Launcher Integration Guide](docs/integrations/launchers.md)).
 
 ---
 
@@ -77,7 +78,7 @@ onehundo-protocol/
 │   ├── architecture/          # In-depth architectural write-ups
 │   ├── decisions/             # Architecture Decision Records (ADRs)
 │   ├── security/              # Threat models and sandboxing guidelines
-│   └── integrations/          # Runtime integration guides (Planes A, B, C)
+│   └── integrations/          # Runtime & launcher integration guides (Planes A, B, C; launchers.md)
 ├── instructions/              # Cross-repo contract instructions
 │   ├── client-and-ipc.md      # Daemon wire protocol & IPC specifications
 │   ├── packs-and-achievements.md # Pack archive structure & manifest schemas
@@ -86,7 +87,7 @@ onehundo-protocol/
 │   └── onehundo/
 │       └── onehundo.h         # Strict ISO C99 public header
 ├── schemas/                   # Normative JSON Schema Draft 2020-12 & OpenAPI
-│   ├── pack/                  # Manifest schema for .onehundo bundles
+│   ├── pack/                  # .onehundo manifest, save rules, trusted keys, onehundo.sidecar.json
 │   ├── events/                # Semantic event schemas
 │   ├── memory-arena/          # Memory region descriptors & snapshot headers
 │   ├── external-observation/  # Observation record schemas
@@ -97,7 +98,7 @@ onehundo-protocol/
 ├── tools/
 │   └── onehundo-validate/     # Pack and fixture validation tool
 ├── conformance/
-│   ├── fixtures/              # Synthetic test fixtures (no copyrighted assets)
+│   ├── fixtures/              # Synthetic test fixtures incl. sidecar/ (no copyrighted assets)
 │   └── tests/                 # End-to-end conformance test suite
 └── versions/
     └── v0.1.0/                # Tagged protocol artifacts for v0.1.0
@@ -111,6 +112,7 @@ onehundo-protocol/
 - **Phase 1.5 (Complete):** POSIX/Win32 IPC transport updates (`$ONEHUNDO_SOCKET` / `$XDG_RUNTIME_DIR/onehundo.sock` discovery before `/tmp/onehundo.sock`, buffered `EVENT_ACK`s, `HELLO` `progression_mode`/`trust_tier`), ThreadSanitizer-clean atomic `slot_state` reads in `reference/c/transport_stub.c`, and Rust Clippy-clean `onehundo-validate`.
 - **Phase 2 & Phase 3 (Complete):** `v0.1.0` contracts remained frozen while `onehundo-client` and `onehundo-platform` verified Plane A shared-memory ring `rcheevos` cross-runtime portability and Plane C external observation (`Goldberg`, `RPCS3`/`shadPS4`, Longshot `progress.sav`, Game Health & Pack Browser UI, desktop notifications, and `Self-reported` OAP projection).
 - **Phase 4 Stage 1 (Complete):** Added `schemas/pack/save-rules.schema.json` (declarative binary/JSON/INI/KV save watchers and `template` placeholder safety) and additive `manifest.schema.json` / `openapi.yaml` Stage 1 extensions (`executable`, `app_id`, `save_path_glob`, `steamos`/`android`/`ios`, optional `os`/`launcher` query params on `GET /v1/packs/resolve`) while preserving full `v0.1.0` backward compatibility.
+- **Launcher drop-in kit (2026-12-06):** `schemas/pack/sidecar.schema.json` formalises `onehundo.sidecar.json` (checked by `onehundo-validate sidecar` and `conformance/fixtures/sidecar/`). `onehundod` (client) finds sidecars beside running game binaries on Linux and watches their `save_dir`. Its loopback API adds `recomp_game_id` to `POST /v1/launchers/report` and a read-only `GET /v1/launchers/achievements`. `onehundod --offline` guarantees no outbound requests. See the [Launcher Integration Guide](docs/integrations/launchers.md).
 - **Phase 4 Remaining (Next):** Community `.onehundo` pack authoring, Ed25519 signature verification, async rarity workers, the `COMPETITIVE` trust lane, and additional save watchers (including future shared-runtime parsers).
 
 The client currently ships a Linux x86_64 AppImage. Protocol reference transports include POSIX and Win32 implementations, but their presence does not mean the OneHundo client ships Windows or macOS builds; cross-platform client transport and packaging remain future work.
@@ -140,11 +142,13 @@ cargo clippy --manifest-path tools/onehundo-validate/Cargo.toml --all-targets --
 python3 conformance/tests/run_conformance.py
 ```
 
-### Validating Pack Archives
+### Validating Pack Archives & Sidecars
 
 ```bash
 cargo run --manifest-path tools/onehundo-validate/Cargo.toml -- \
   pack path/to/sample.onehundo
+cargo run --manifest-path tools/onehundo-validate/Cargo.toml -- \
+  sidecar path/to/onehundo.sidecar.json
 ```
 
 ---
