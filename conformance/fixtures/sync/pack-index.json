@@ -1,0 +1,36 @@
+{
+  "valid": {
+    "packs": [
+      {
+        "canonical_game_id": "shared.sample.game",
+        "pack_id": "shared.sample.game.starter",
+        "pack_version": "0.2.0",
+        "download_url": "https://cdn.example.org/packs/shared.sample.game.starter-0.2.0.onehundo",
+        "pack_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "signature_key_id": "example-key"
+      },
+      {
+        "canonical_game_id": "shared.sample.other",
+        "pack_id": "shared.sample.other.starter",
+        "pack_version": "0.1.0",
+        "download_url": "https://cdn.example.org/packs/shared.sample.other.starter-0.1.0.onehundo",
+        "pack_sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    ]
+  },
+  "invalid": [
+    { "name": "missing packs", "value": {} },
+    { "name": "unknown top-level field", "value": { "packs": [], "next": null } },
+    {
+      "name": "uppercase sha256",
+      "value": { "packs": [ { "canonical_game_id": "a.b", "pack_id": "a.b.c", "pack_version": "0.1.0",
+        "download_url": "https://cdn.example.org/p.onehundo",
+        "pack_sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } ] }
+    },
+    {
+      "name": "entry missing download_url",
+      "value": { "packs": [ { "canonical_game_id": "a.b", "pack_id": "a.b.c", "pack_version": "0.1.0",
+        "pack_sha256": "0000000000000000000000000000000000000000000000000000000000000000" } ] }
+    }
+  ]
+}

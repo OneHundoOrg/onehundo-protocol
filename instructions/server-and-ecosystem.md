@@ -24,6 +24,11 @@ The local daemon buffers events offline and synchronizes them opportunistically.
           |  200 OK (manifest, pack_url, signature)    |
           |<--------------------------------------------|
           |                                             |
+          |  GET /v1/packs/index (public; ADR-006)      |
+          |-------------------------------------------->|
+          |  200 OK (newest public version per pack)    |
+          |<--------------------------------------------|
+          |                                             |
           |  POST /v1/sync/events                       |
           |  (batch of committed journal entries)       |
           |-------------------------------------------->|
