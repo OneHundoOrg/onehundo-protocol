@@ -59,6 +59,7 @@ def check_openapi_spec() -> None:
     for required_path in [
         "/v1/devices/register",
         "/v1/packs/resolve",
+        "/v1/packs/index",
         "/v1/sync/events",
         "/v1/progression/{canonical_game_id}",
     ]:
@@ -528,6 +529,20 @@ def check_trust_classification() -> None:
     print(f"[OK] Verified {len(cases)} trust classification cases and {len(envelopes['invalid_events']) + 1} sync envelope fixtures")
 
 
+def check_pack_index() -> None:
+    """GET /v1/packs/index (protocol decision 0006): public, one PackResolveResponse per pack."""
+    spec = yaml.safe_load((ROOT / "schemas" / "sync" / "openapi.yaml").read_text(encoding="utf-8"))
+    op = spec["paths"]["/v1/packs/index"]["get"]
+    assert op.get("security") == [], "the pack index is public"
+    components = spec["components"]["schemas"]
+    cases = json.loads((ROOT / "conformance" / "fixtures" / "sync" / "pack-index.json").read_text(encoding="utf-8"))
+    errs = _openapi_errors(cases["valid"], components["PackIndexResponse"], components)
+    assert not errs, f"valid pack index rejected: {errs}"
+    for bad in cases["invalid"]:
+        assert _openapi_errors(bad["value"], components["PackIndexResponse"], components), f"accepted invalid pack index: {bad['name']}"
+    print(f"[OK] Verified {len(cases['invalid']) + 1} pack index fixtures")
+
+
 SIDECAR_MAX_BYTES = 65_536
 
 
@@ -601,6 +616,7 @@ def main() -> int:
     check_pack_signatures()
     check_official_keyring()
     check_trust_classification()
+    check_pack_index()
     check_sidecar_contract()
     print("ALL CONFORMANCE CHECKS PASSED.")
     return 0

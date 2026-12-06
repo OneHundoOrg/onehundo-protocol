@@ -113,6 +113,36 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /v1/packs/index:
+    get:
+      operationId: listPacks
+      summary: List the newest public version of every pack
+      description: >
+        Every public (confirmed, not revoked) pack, one entry per pack_id at its newest public
+        version, ordered by pack_id. Public data: no bearer is needed, so a signed-out daemon can
+        keep its packs current. A client downloads an entry only after checking download_url,
+        then installs it only if the archive's SHA-256 equals pack_sha256, it names the same
+        pack_id and pack_version, and it verifies under the client's own trusted keyring
+        (protocol decision 0006). An unchanged list answers 304 to a matching If-None-Match.
+      security: []
+      responses:
+        '200':
+          description: Public packs
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackIndexResponse'
+        '304':
+          description: The list is the one named in If-None-Match; no body.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
   /v1/sync/events:
     post:
       operationId: syncEventsBatch
@@ -364,6 +394,17 @@ components:
           pattern: '^[a-f0-9]{64}$'
         signature_key_id:
           type: string
+
+    PackIndexResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - packs
+      properties:
+        packs:
+          type: array
+          items:
+            $ref: '#/components/schemas/PackResolveResponse'
 
     SyncEventEnvelope:
       type: object
