@@ -37,12 +37,12 @@ cmake -B build -S . && cmake --build build      # builds onehundo_posix / onehun
 
 static onehundo_context_t *g_oh;
 
-void oh_init(const char *session_uuid) {                      /* fresh UUID v4 every launch */
+void oh_init(void) {
     onehundo_client_config_t cfg;
     onehundo_client_config_init(&cfg);                        /* LOCAL tier, STANDARD mode, Plane B */
     cfg.canonical_game_id = "example.port_quickstart";        /* your pack's canonical_game_id */
     cfg.producer_id       = "port_quickstart_pc";             /* listed in the pack's producer_ids */
-    cfg.session_id        = session_uuid;
+    cfg.session_id        = NULL;                             /* SDK makes a fresh UUID v4 (§1.4) */
     if (onehundo_init(&g_oh, &cfg, sizeof(cfg)) != ONEHUNDO_OK) g_oh = NULL;
 }
 
@@ -52,11 +52,14 @@ if (g_oh) onehundo_stat_set(g_oh, "coins", 12);
 if (g_oh) onehundo_stat_inc(g_oh, "enemies_defeated", 1);
 if (g_oh) onehundo_unlock_request(g_oh, "boss_down");
 
+/* When the player turns on a cheat, debug menu, noclip or memory editor (§2.3). */
+if (g_oh) onehundo_emit_lifecycle_signal(g_oh, ONEHUNDO_SIGNAL_CHEAT_TOGGLE, 0);
+
 /* At exit. */
 if (g_oh) { onehundo_shutdown(g_oh); g_oh = NULL; }
 ```
 
-The complete, compilable version (with a UUID helper, a save-state hook and a SPECTATOR switch) is [`reference/examples/port_quickstart.c`](../../reference/examples/port_quickstart.c), built by CMake as `port_quickstart` and checked with `-std=c99 -pedantic -Wall -Wextra -Werror`. Its pack is [`reference/examples/port_quickstart_pack/`](../../reference/examples/port_quickstart_pack/).
+The complete, compilable version (with save-state and cheat hooks and a SPECTATOR switch) is [`reference/examples/port_quickstart.c`](../../reference/examples/port_quickstart.c), built by CMake as `port_quickstart` and checked with `-std=c99 -pedantic -Wall -Wextra -Werror`. Its pack is [`reference/examples/port_quickstart_pack/`](../../reference/examples/port_quickstart_pack/).
 
 | Call | Event | Pack rule it feeds |
 | :--- | :--- | :--- |
@@ -84,7 +87,11 @@ What the reference POSIX and Win32 transports do (constants in `transport_posix.
 
 ### 1.4 Session IDs: one fresh UUID per launch
 
-Pass a new UUID v4 in `cfg.session_id` every time you call `onehundo_init`. The daemon deduplicates on `(producer_id, session_id, sequence_number)` and the SDK restarts `sequence_number` at 1 on every init, so reusing a session ID makes the daemon drop the new run's events as duplicates. When `session_id` is `NULL`, the reference transports use the fixed ID `00000000-0000-4000-8000-000000000001`, which is only safe for tests. The daemon accepts a session ID of 36 characters in `8-4-4-4-12` hex form.
+Every `onehundo_init` needs a session ID no earlier run used. The daemon deduplicates on `(producer_id, session_id, sequence_number)` and the SDK restarts `sequence_number` at 1 on every init, so reusing a session ID makes the daemon drop the new run's events as duplicates.
+
+Leave `cfg.session_id` `NULL` (or empty) and the reference transports make a fresh random RFC 4122 version 4 UUID for that init: `getrandom` or `/dev/urandom` on POSIX, `RtlGenRandom` on Windows. If the system generator fails, they fall back to mixing the clock, the process ID, the context address and a per-process counter, which still differs between runs but is not cryptographically random. The stub transport always uses that fallback.
+
+You can still pass your own: set `cfg.session_id` to a new UUID v4 from your engine every launch (36 characters, `8-4-4-4-12` hex) if you want to log or show the same ID. Never hard-code one.
 
 ### 1.5 Let the daemon find your build: `onehundo.sidecar.json`
 
@@ -126,8 +133,9 @@ Plane C is always `SELF_REPORTED`, by schema ([`observation-record.schema.json`]
 2. **Signed pack:** the pack that judged the event verifies as `VERIFIED_TRUSTED_KEY`: a valid Ed25519 signature ([ADR-002](../decisions/0002-ed25519-pack-signatures.md)) by a key whose public key and `key_id` are both in the daemon's keyring. Only OneHundo signs with the official key; see [Pack Submission](pack-submission.md).
 3. **Known, clean session:** the event arrived on a connection that opened a session with `HELLO` (every `onehundo_init` does), and that session has no fair-play violation ([§2.3](#23-fair-play-signals)). Events outside a known session are never `TRUSTED`.
 4. **Not rejected:** `verification_state` is not `REJECTED`.
+5. **Named producer (Plane B only, [ADR-005](../decisions/0005-semantic-producer-allowlist.md)):** the signed pack has `profiles.semantic.enabled: true` and lists your exact `producer_id` in `profiles.semantic.producer_ids`. An event from an unlisted producer, or judged by a pack whose semantic profile is off, is `SELF_REPORTED` however clean the session. The event's `provenance.ingestion_plane` says which plane it came from (`SEMANTIC_EVENT` or `MEMORY_ARENA`; missing means `SEMANTIC_EVENT`); Plane A events (`MEMORY_ARENA`) skip this rule. In a `VERIFIED_INTEGRATION` session the list also decides `verification_state`: `VERIFIED` for a listed producer, `PENDING` for an unlisted one.
 
-**On onehundo.org** (§4.3) the daemon's label is only a claim. The platform re-derives it and never upgrades `SELF_REPORTED`. It requires rules 1, 2 (by its own check) and 4, plus:
+**On onehundo.org** (§4.3) the daemon's label is only a claim. The platform re-derives it and never upgrades `SELF_REPORTED`. It requires rules 1, 2 (by its own check), 4 and 5 (against the registered pack's manifest), plus:
 
 - the event is `ACCEPTED`: its `idempotency_key` equals `<producer_id>:<session_id>:<sequence_number>`; `occurred_at` lies between 2024-01-01T00:00:00Z and now + 5 minutes, is no more than 60 s before the pack's `signature.signed_at`, and does not go backwards within the session (60 s tolerance); an `UNLOCK_REQUEST` key is an achievement in the registered pack whose `supported_modes` include the event's mode. The daemon fills in the key, times and sequence numbers; your part is to send manifest achievement IDs and to support the modes you play in.
 - `provenance.pack_id` and `pack_sha256` equal a pack registered on the platform for that `canonical_game_id`, and the platform's own Ed25519 verification of it (registered manifest, entry digests, platform keyring) is `VERIFIED_TRUSTED_KEY`.
@@ -135,7 +143,6 @@ Plane C is always `SELF_REPORTED`, by schema ([`observation-record.schema.json`]
 Things that do **not** decide `TRUSTED`:
 
 - `trust_tier` (`LOCAL` / `VERIFIED_INTEGRATION` / `COMPETITIVE`) in your config. It is an orthogonal dimension; it changes the event's `verification_state`, not its classification.
-- `profiles.semantic.producer_ids`. The schema requires it and the daemon uses it: in a `VERIFIED_INTEGRATION` session an event from a listed producer is journaled `VERIFIED`, from an unlisted one `PENDING`. It is not part of the `TRUSTED` rule. A producer allowlist for trust was proposed (ADR-005) and shelved; whether to require it is an open owner question. List your exact `producer_id` anyway: reviewers check it.
 - A launcher report or sidecar. They only identify the game.
 
 ### 2.3 Fair-play signals
@@ -148,11 +155,14 @@ What a game can send through `onehundo.h` 0.1.0:
 | :--- | :--- | :--- |
 | Player restores a save state, rewinds, or loads any snapshot that is not the game's own save system | `onehundo_emit_lifecycle_signal(ctx, ONEHUNDO_SIGNAL_SAVE_STATE_LOAD, 0)` | `save_state_load` |
 | Plane A: frames skipped because no slot was free | `onehundo_emit_lifecycle_signal(ctx, ONEHUNDO_SIGNAL_FRAME_GAP, n)` or `frame_gap_count` in the slot header | `excessive_frame_gap` once the session's gaps reach the daemon's limit (default 10) |
+| Player turns on a cheat, a debug menu or console, noclip, a memory editor or similar | `onehundo_emit_lifecycle_signal(ctx, ONEHUNDO_SIGNAL_CHEAT_TOGGLE, 0)`, once, when it is first used (or right after `onehundo_init` if it is on at start-up) | `cheat_toggle` |
 | Soft or hard reset | `ONEHUNDO_SIGNAL_SOFT_RESET` / `ONEHUNDO_SIGNAL_HARD_RESET` | no violation; Plane A hit counts reset |
 
 Normal in-game saving and loading through the game's own save system is not a violation; do not signal it.
 
-The daemon's violation list also has `cheat_toggle`, `memory_poke` and `debug_console_override`, but `onehundo.h` 0.1.0 has no call for them. Until it does, a port with cheats, a debug menu, noclip, a memory editor or similar must **stop sending stat, state and unlock events for the rest of the session** once any of them is used (or never connect when they are on at start-up), and say so in its submission. Reviewers check it.
+`ONEHUNDO_SIGNAL_CHEAT_TOGGLE` (value 6) is new in the reference transports of this repository; `ONEHUNDO_API_VERSION` stays 0.1.0 because the change is additive. On the wire the transports send `{"signal":6,"frame_gap_count":0,"cheat_toggle":true}`, so a daemon that predates the value still records `cheat_toggle` from the field. An older copy of the transports rejects value 6 with `ONEHUNDO_ERR_INVALID_ARGUMENT`, which is harmless in fail-open code but records nothing: build against the current transports. Signal every cheat-like feature your build has, and say in your submission which ones you signal.
+
+Sending the signal is enough: you may keep sending events, and they are recorded as `SELF_REPORTED`. You may also stop sending stat, state and unlock events for the rest of the session instead, or as well; that is your choice. The daemon's violation list also names `memory_poke` and `debug_console_override`, but nothing sets them today; a game reports all of these cases with `ONEHUNDO_SIGNAL_CHEAT_TOGGLE`.
 
 ### 2.4 Self-reported first, Verified later
 
@@ -261,11 +271,18 @@ ONEHUNDO_SOCKET="$T/onehundo.sock" ./build/port_quickstart
 curl -s 'http://127.0.0.1:19851/v1/launchers/achievements?canonical_game_id=example.port_quickstart'
 #   "unlocked_count": 4, each achievement "unlocked": true, "trust_classification": "SELF_REPORTED"
 
-# 5. Fair-play pass: the session records the violation.
-ONEHUNDO_SOCKET="$T/onehundo.sock" ./build/port_quickstart --load-state
-curl -s http://127.0.0.1:19851/health      # sessions[0].fair_play_violation == "save_state_load"
+# 5. Run it again: a new session, nothing dropped as a duplicate.
+ONEHUNDO_SOCKET="$T/onehundo.sock" ./build/port_quickstart
+curl -s http://127.0.0.1:19851/health
+#   "plane_b_events_committed": 15 (5 per run), and three sessions[] with different session_id values
 
-# 6. Fail-open: with no daemon the game still runs and exits 0.
+# 6. Fair-play passes: each new session records its violation and is SELF_REPORTED.
+ONEHUNDO_SOCKET="$T/onehundo.sock" ./build/port_quickstart --load-state
+ONEHUNDO_SOCKET="$T/onehundo.sock" ./build/port_quickstart --cheat
+curl -s http://127.0.0.1:19851/health
+#   one new session with "fair_play_violation": "save_state_load", one with "cheat_toggle"
+
+# 7. Fail-open: with no daemon the game still runs and exits 0.
 kill $OH_PID; wait $OH_PID
 ONEHUNDO_SOCKET="$T/onehundo.sock" ./build/port_quickstart
 #   connected=0 emitted=5 acked=0 dropped=0 pending=5
@@ -275,8 +292,9 @@ rm -rf "$T"
 For your own game, replace the example binary and pack with yours and pass `--pack` your archive. What to look for:
 
 - `acked == emitted` in a SPECTATOR session: your events reach the daemon and are journaled.
+- Every run opens a session with a new `session_id`, and `plane_b_events_committed` rises by everything each run sent ([§1.4](#14-session-ids-one-fresh-uuid-per-launch)).
 - Every achievement you expect unlocks in a STANDARD session, and none unlocks early.
-- `SELF_REPORTED` is correct here: the pack is unsigned. The same build becomes `TRUSTED` only with the OneHundo-signed pack ([§2.2](#22-the-rule-in-full)).
+- `SELF_REPORTED` is correct here: the pack is unsigned. The same build becomes `TRUSTED` only with the OneHundo-signed pack that lists your `producer_id` ([§2.2](#22-the-rule-in-full)); `GET /health` shows `sessions[].semantic_producer_allowed` so you can check the listing.
 - Your save-state and cheat paths behave as in [§2.3](#23-fair-play-signals).
 
 Without a pack, a `LOCAL` session's `UNLOCK_REQUEST` still records its key as a local unlock, which is enough for a first "is it connected" check; stats and states need a pack's rules.

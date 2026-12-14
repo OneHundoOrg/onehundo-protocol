@@ -96,7 +96,7 @@ If no slots are in state `FREE` when the emulator advances a frame, the runtime 
 For semantic events:
 1. Game runtime emits `EVENT_PUBLISH` containing:
    - `producer_id` (UUID or unique string)
-   - `session_id` (UUID; a new one for every session. When `onehundo_client_config_t.session_id` is `NULL` or empty, the reference transports generate a lowercase RFC 4122 v4 UUID from the OS CSPRNG: `getrandom` / `/dev/urandom` on POSIX, `RtlGenRandom` on Windows; `reference/c/onehundo_uuid.h`. Reusing a session ID across runs makes the daemon drop the new run's events as duplicates, because sequence numbers restart at 1.)
+   - `session_id` (UUID; a new one for every session. When `onehundo_client_config_t.session_id` is `NULL` or empty, the reference transports generate a lowercase RFC 4122 v4 UUID from the OS CSPRNG: `getrandom` / `/dev/urandom` on POSIX, `RtlGenRandom` on Windows; `reference/c/onehundo_uuid.h`. If the generator fails they mix the clock, process ID, context address and a per-process counter instead: still different per run, not cryptographically random; the stub transport always does this. Reusing a session ID across runs makes the daemon drop the new run's events as duplicates, because sequence numbers restart at 1.)
    - `sequence_number` (strictly monotonic integer starting at 1)
    - Idempotency key: `producer_id + session_id + sequence_number`
 2. Daemon receives event, validates schema, and writes it to the local SQLite WAL journal with an fsync flush.

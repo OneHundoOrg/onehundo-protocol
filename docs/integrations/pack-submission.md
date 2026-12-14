@@ -31,7 +31,7 @@ onehundo-validate pack --strict your-pack.onehundo
 # [OK] your-pack.onehundo: VALID pack archive, strict authenticity passed (N entries verified)
 ```
 
-and your build must pass the [isolated smoke test](ports-and-recomps.md#33-isolated-spectator-smoke-test): every event acked in a SPECTATOR session, every achievement unlocking at the right moment in a STANDARD session, and your save-state path recording `save_state_load`.
+and your build must pass the [isolated smoke test](ports-and-recomps.md#33-isolated-spectator-smoke-test): every event acked in a SPECTATOR session, every achievement unlocking at the right moment in a STANDARD session, your save-state path recording `save_state_load`, and your cheat path recording `cheat_toggle`.
 
 ---
 
@@ -44,15 +44,15 @@ Open a thread in [onehundo-protocol Discussions](https://github.com/OneHundoOrg/
 - [ ] **Identity:**
   - `pack_id` (names your runtime, e.g. `publisher.game.port`);
   - proposed `canonical_game_id` (the value your `onehundo_init` sends; OneHundo maintainers confirm or assign it);
-  - every `producer_id` your builds send, all listed in `profiles.semantic.producer_ids`;
+  - every `producer_id` your builds send, all listed in `profiles.semantic.producer_ids` (with `profiles.semantic.enabled: true`): an unlisted producer's events are never Verified ([ADR-005](../decisions/0005-semantic-producer-allowlist.md));
   - your `recomp_game_id` and exact executable names, as matchers and in your `onehundo.sidecar.json` (attach it; `onehundo-validate sidecar` must pass).
 - [ ] **Source:** a link to the code that calls `onehundo.h` (commit or tag), so reviewers can see each event's trigger.
 - [ ] **Event map:** for every achievement, the call that unlocks it (`onehundo_unlock_request` ID, or the stat/state rule and where the game sends it).
 - [ ] **Fair-play coverage:**
   - where the build sends `ONEHUNDO_SIGNAL_SAVE_STATE_LOAD` (save states, rewind, snapshot restore), or "none: the build has no save states";
-  - how the build stops sending events once cheats, a debug menu, noclip, a memory editor or similar are used ([guide §2.3](ports-and-recomps.md#23-fair-play-signals)), or "none: the build has no such features";
+  - where the build sends `ONEHUNDO_SIGNAL_CHEAT_TOGGLE` for each cheat, debug menu or console, noclip, memory editor or similar feature ([guide §2.3](ports-and-recomps.md#23-fair-play-signals)), and whether it also stops sending events after it, or "none: the build has no such features";
   - Plane A only: where `ONEHUNDO_SIGNAL_FRAME_GAP` is sent.
-- [ ] **Session IDs:** confirmation that each launch sends a fresh UUID v4 `session_id`.
+- [ ] **Session IDs:** each `onehundo_init` leaves `session_id` `NULL` (the SDK generates a fresh UUID v4) or passes a new UUID v4 of its own; never a fixed one ([guide §1.4](ports-and-recomps.md#14-session-ids-one-fresh-uuid-per-launch)).
 - [ ] **List provenance:** where the achievement list comes from (the original game's list, or your own design) and that titles and descriptions are final text, not stand-ins.
 - [ ] **Assets:** icons, if any, are your own artwork with a licence that allows OneHundo to redistribute them. No ROMs, dumps, game assets or keys anywhere in the archive.
 
@@ -84,6 +84,6 @@ Changes are requested in the thread. A pack that is fine but not yet checked in 
 ## 6. After it is public
 
 - Players with the desktop app receive the pack within hours, with no client update. Players can also install it by hand.
-- Your build becomes Verified-capable with no code change: the same events, judged by the signed pack, are `TRUSTED` in clean live sessions ([guide §2.2](ports-and-recomps.md#22-the-rule-in-full)).
+- Your build becomes Verified-capable with no code change: the same events, judged by the signed pack, are `TRUSTED` in clean live sessions from the `producer_id`s the pack lists ([guide §2.2](ports-and-recomps.md#22-the-rule-in-full)).
 - Players who imported old saves keep those unlocks as Self-reported; the first live `TRUSTED` unlock upgrades the achievement ([guide §2.4](ports-and-recomps.md#24-self-reported-first-verified-later)).
 - For a new achievement, a fixed trigger or a new `producer_id`: bump `pack_version` and submit again.
