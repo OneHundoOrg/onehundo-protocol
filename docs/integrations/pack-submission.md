@@ -31,7 +31,7 @@ onehundo-validate pack --strict your-pack.onehundo
 # [OK] your-pack.onehundo: VALID pack archive, strict authenticity passed (N entries verified)
 ```
 
-and your build must pass the [isolated smoke test](ports-and-recomps.md#33-isolated-spectator-smoke-test): every event acked in a SPECTATOR session, every achievement unlocking at the right moment in a STANDARD session, your save-state path recording `save_state_load`, and your cheat path recording `cheat_toggle`.
+and your build must pass the [isolated smoke test](ports-and-recomps.md#33-isolated-spectator-smoke-test): every event acked in a SPECTATOR session, every achievement unlocking at the right moment in a STANDARD session, nothing sent when a save that already holds achievements is loaded ([guide §1.6](ports-and-recomps.md#16-dont-unlock-on-save-load)), your save-state path recording `save_state_load`, and your cheat path recording `cheat_toggle`.
 
 ---
 
@@ -50,7 +50,7 @@ Open a thread in [onehundo-protocol Discussions](https://github.com/OneHundoOrg/
 - [ ] **Event map:** for every achievement, the call that unlocks it (`onehundo_unlock_request` ID, or the stat/state rule and where the game sends it).
 - [ ] **Fair-play coverage:**
   - where the build sends `ONEHUNDO_SIGNAL_SAVE_STATE_LOAD` (save states, rewind, snapshot restore), or "none: the build has no save states";
-  - where the build sends `ONEHUNDO_SIGNAL_CHEAT_TOGGLE` for each cheat, debug menu or console, noclip, memory editor or similar feature ([guide §2.3](ports-and-recomps.md#23-fair-play-signals)), and whether it also stops sending events after it, or "none: the build has no such features";
+  - where the build sends `ONEHUNDO_SIGNAL_CHEAT_TOGGLE` for each cheat, debug menu or console, noclip, memory editor or similar feature, for programmatic automation (control bridges, input injection or replay, TAS tools) and for gameplay-altering build-time patches ([guide §2.3](ports-and-recomps.md#23-fair-play-signals)), and whether it also stops sending events after it, or "none: the build has no such features";
   - Plane A only: where `ONEHUNDO_SIGNAL_FRAME_GAP` is sent.
 - [ ] **Session IDs:** each `onehundo_init` leaves `session_id` `NULL` (the SDK generates a fresh UUID v4) or passes a new UUID v4 of its own; never a fixed one ([guide §1.4](ports-and-recomps.md#14-session-ids-one-fresh-uuid-per-launch)).
 - [ ] **List provenance:** where the achievement list comes from (the original game's list, or your own design) and that titles and descriptions are final text, not stand-ins.

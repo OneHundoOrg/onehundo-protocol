@@ -20,6 +20,7 @@ Instrumenting the game itself (a port, decomp or recomp)? See the [Ports, Decomp
 - **Fire and forget.** Use a short timeout (≤ 500 ms), run off the UI thread, ignore every error. If the daemon is not running, launch the game anyway.
 - **Call from a back-end process.** The API refuses requests whose `Host` is not loopback and any browser request whose `Origin` is not the daemon's own (DNS-rebinding and CSRF protection). Plain HTTP clients (Python, Node `fetch` in the main process, Rust, curl) send no `Origin` and are fine. An Electron or webview renderer must call through its main process.
 - JSON bodies and responses, UTF-8. Both `/v1/launchers/...` and `/launchers/...` paths are accepted.
+- **Pass the environment through, and don't sandbox the socket away.** A game instrumented with `onehundo.h` finds the daemon through `ONEHUNDO_SOCKET` or `$XDG_RUNTIME_DIR` (Linux). If your launcher filters environment variables or runs games in a sandbox or container, keep `ONEHUNDO_*` variables and the daemon socket reachable, or the game's unlocks are silently lost ([fail-open](ports-and-recomps.md#13-fail-open-and-resilience-guarantees)).
 
 ---
 

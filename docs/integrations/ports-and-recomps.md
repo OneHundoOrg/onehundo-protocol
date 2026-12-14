@@ -30,6 +30,31 @@ cmake -B build -S . && cmake --build build      # builds onehundo_posix / onehun
 
 `onehundo.h` is strict ISO C99 with no OS headers and is also C++ clean, so it can be included from C++ or bound from Rust (`extern "C"`).
 
+**Vendoring without CMake.** If your build has its own compiler driver (a Rust build script, Meson, a builder that globs every `.c` in one folder), copy exactly these files and keep this layout:
+
+```text
+your-src/onehundo/                 any folder name; this is the one you vendor into
+├── onehundo/onehundo.h            from include/onehundo/: must stay in an onehundo/ subfolder
+├── onehundo_internal.h            from reference/c/ (private; includes "onehundo/onehundo.h")
+├── onehundo_json_fmt.h            from reference/c/ (private)
+├── onehundo_uuid.h                from reference/c/ (private)
+├── transport_posix.c              from reference/c/
+└── transport_win32.c              from reference/c/ (only if you build for Windows)
+```
+
+The layout matters because `onehundo_internal.h` includes `"onehundo/onehundo.h"` and the transports include the three private headers by bare name, all relative to the including file, so no `-I` flag is needed. A builder that compiles every `.c` in a folder but does not descend into subfolders can compile one small file of yours beside the vendored folder instead of the transport itself:
+
+```c
+/* onehundo_sdk.c: the only OneHundo translation unit */
+#ifdef _WIN32
+#include "onehundo/transport_win32.c"
+#else
+#include "onehundo/transport_posix.c"
+#endif
+```
+
+Keep the MIT and Apache-2.0 license texts beside the vendored files, and note the protocol commit you copied from.
+
 ### 1.2 Integrate (fail-open)
 
 ```c
@@ -43,6 +68,8 @@ void oh_init(void) {
     cfg.canonical_game_id = "example.port_quickstart";        /* your pack's canonical_game_id */
     cfg.producer_id       = "port_quickstart_pc";             /* listed in the pack's producer_ids */
     cfg.session_id        = NULL;                             /* SDK makes a fresh UUID v4 (§1.4) */
+    cfg.ingestion_plane   = ONEHUNDO_PLANE_SEMANTIC_EVENT;    /* the default, shown for clarity */
+    cfg.progression_mode  = ONEHUNDO_PROGRESSION_MODE_STANDARD; /* or ..._SPECTATOR for test runs */
     if (onehundo_init(&g_oh, &cfg, sizeof(cfg)) != ONEHUNDO_OK) g_oh = NULL;
 }
 
@@ -80,10 +107,18 @@ What the reference POSIX and Win32 transports do (constants in `transport_posix.
 - **Never blocks the game thread.** The socket is non-blocking after connect and there is no background thread. A call costs one small JSON format and a send or a memory copy.
 - **256-frame offline ring.** While the daemon is unreachable, events and lifecycle signals queue in memory (256 frames). When the ring is full the call returns `ONEHUNDO_ERR_QUEUE_FULL` and `events_dropped` counts it. The ring lives in your process: frames still queued when the game exits are lost.
 - **Reconnect every 500 ms at most.** Your next `onehundo_*` call after a disconnect retries the connection no more than once per 500 ms, resends `HELLO` (and Plane A `ARENA_REGISTER`), then flushes the ring in order. A daemon restart mid-session needs nothing from you.
+- **Keep-alive for games that send rarely.** A port that only sends unlocks may call the SDK once an hour, and until then a daemon that started after the game (or restarted) has not seen `HELLO`, and acks sit unread. `onehundo_get_diagnostics` also reconnects, flushes the ring and reads acks, so call it from your main loop a few times a second (or every few hundred frames); it is non-blocking like every other call.
 - **RFC 8259 escaping.** Every string you pass is escaped (`"`, `\`, control characters 0x00–0x1F) before it goes on the wire. A string too long for its buffer (event `key` over 255 escaped bytes, `state_observe` value over 1,023) returns `ONEHUNDO_ERR_BUFFER_TOO_SMALL` and nothing is sent.
 - **Commit before ack.** The daemon writes each event to its SQLite journal before it sends `EVENT_ACK`; `events_acked` counts those acks.
 - **One thread per context.** Calls are non-blocking, not thread-safe: use a context from one thread at a time (or one context per thread).
 - **No network, no account.** The SDK only reaches the local daemon. The daemon evaluates packs and records unlocks with no login; `onehundod --offline` blocks every outbound request even when credentials are on disk.
+
+Fail-open also means a broken connection is silent. Two common causes:
+
+- **Sandboxes.** A process sandbox that hides or remaps `$XDG_RUNTIME_DIR`, or denies `connect()` on Unix sockets (Landlock or seccomp rules, Flatpak, a container, a game's own opt-in sandbox), blocks `onehundo.sock`. The game runs normally, sends nothing, and the player sees no error. Allow the socket path (see [`instructions/client-and-ipc.md`](../../instructions/client-and-ipc.md) for the lookup order) or document that the sandbox disables achievements.
+- **Launchers and environment filtering.** `ONEHUNDO_SOCKET` (and any switch of your own, such as a SPECTATOR flag) must reach the game process. If the game must be started by a launcher, builder or wrapper rather than as `./game`, set the variables in that launcher's environment, and check whether it filters variables (allow-lists, env files that keep only known names).
+
+Log `is_connected` from `onehundo_get_diagnostics` once, a second or so after start, and the counters once at exit (`connected=… emitted=… acked=… dropped=… pending=…`). One line is enough to tell "no daemon" from "events never sent" when a player reports missing unlocks.
 
 ### 1.4 Session IDs: one fresh UUID per launch
 
@@ -108,6 +143,22 @@ Write this file beside your binary (your build system can generate it) so `onehu
 - Check it with `onehundo-validate sidecar onehundo.sidecar.json`.
 
 Process scanning is Linux-only today. The full rules, and the `recomp_game_id` values bundled packs already match, are in the [Launcher Integration Guide](launchers.md#onehundosidecarjson). A sidecar identifies a game; it never changes trust.
+
+For a Plane B session the sidecar is a convenience, not a requirement: when no stronger matcher fits, the daemon falls back to the `canonical_game_id` your `HELLO` sends. A pack whose `build_id` matcher names an official release therefore still judges a build made from source, as long as `canonical_game_id` matches.
+
+### 1.6 Don't unlock on save load
+
+Most ports find achievements by watching game state (flags, inventory, counters) and sending `onehundo_unlock_request` when a condition becomes true. The trap is loading a save: every flag in it appears at once, and a naive diff sends every achievement the save already holds as a live event. If that session is clean and the pack is signed, they are all recorded `TRUSTED`, which is exactly what Verified must not mean (a copied or old save proves nothing; [§2.1](#21-why-the-plane-matters)).
+
+Send only transitions the player caused during play:
+
+1. **Take a baseline on load.** When the game loads a save (or creates a new one), read your conditions once and store the result as the baseline. Send nothing for that read.
+2. **Drop the baseline whenever state is replaced in bulk:** back to the title screen, a save reload or slot switch, a "retry from last save" or death reload, a new game. The next good read after that becomes the new baseline. If your hook into the save system can miss a case, add guards: a condition that goes true → false (state went back, so another save was loaded), or many conditions turning true in the same poll, means "re-baseline", not "unlock".
+3. **Emit only live false → true transitions against the baseline,** and each achievement at most once per session. Let state settle for a few polls after loading screens before trusting a read.
+
+Achievements a save already holds are Plane C's job: a pack's `observation` profile imports them from the save file as `SELF_REPORTED`, with the save's own dates ([§2.4](#24-self-reported-first-verified-later)). When the player later earns one live, it is upgraded to Verified.
+
+Test this before anything else: load a save that holds achievements and check that `events_emitted` stays 0 (see [§3.3](#33-isolated-spectator-smoke-test)).
 
 ---
 
@@ -156,11 +207,17 @@ What a game can send through `onehundo.h` 0.1.0:
 | Player restores a save state, rewinds, or loads any snapshot that is not the game's own save system | `onehundo_emit_lifecycle_signal(ctx, ONEHUNDO_SIGNAL_SAVE_STATE_LOAD, 0)` | `save_state_load` |
 | Plane A: frames skipped because no slot was free | `onehundo_emit_lifecycle_signal(ctx, ONEHUNDO_SIGNAL_FRAME_GAP, n)` or `frame_gap_count` in the slot header | `excessive_frame_gap` once the session's gaps reach the daemon's limit (default 10) |
 | Player turns on a cheat, a debug menu or console, noclip, a memory editor or similar | `onehundo_emit_lifecycle_signal(ctx, ONEHUNDO_SIGNAL_CHEAT_TOGGLE, 0)`, once, when it is first used (or right after `onehundo_init` if it is on at start-up) | `cheat_toggle` |
+| Programmatic automation: a control bridge or remote-control API, input injection, input replay or recording playback, TAS tools, scripted runs, debug commands such as teleport or warp | `ONEHUNDO_SIGNAL_CHEAT_TOGGLE`, right after `onehundo_init` if the session starts with it enabled, else when it is first used. Pad input sent through a bridge counts too. | `cheat_toggle` |
+| The build itself alters gameplay: code or data patches applied at build time (ExeFS/IPS patches, gameplay mods compiled in), as opposed to cosmetic or performance changes | `ONEHUNDO_SIGNAL_CHEAT_TOGGLE` right after `onehundo_init`, every session of that build. If you can't tell a patch's effect, treat it as gameplay-altering. | `cheat_toggle` |
 | Soft or hard reset | `ONEHUNDO_SIGNAL_SOFT_RESET` / `ONEHUNDO_SIGNAL_HARD_RESET` | no violation; Plane A hit counts reset |
 
 Normal in-game saving and loading through the game's own save system is not a violation; do not signal it.
 
 `ONEHUNDO_SIGNAL_CHEAT_TOGGLE` (value 6) is new in the reference transports of this repository; `ONEHUNDO_API_VERSION` stays 0.1.0 because the change is additive. On the wire the transports send `{"signal":6,"frame_gap_count":0,"cheat_toggle":true}`, so a daemon that predates the value still records `cheat_toggle` from the field. An older copy of the transports rejects value 6 with `ONEHUNDO_ERR_INVALID_ARGUMENT`, which is harmless in fail-open code but records nothing: build against the current transports. Signal every cheat-like feature your build has, and say in your submission which ones you signal.
+
+There is no separate automation value: report automation and build-time patches with `ONEHUNDO_SIGNAL_CHEAT_TOGGLE`, and log the reason on your side if you want to tell them apart.
+
+One consequence: **a TRUSTED unlock can't be checked end to end by CI or a scripted test.** A test harness that drives your game is automation, so its sessions are correctly `SELF_REPORTED`. Automated tests show that events arrive and fair-play signals fire; the first `TRUSTED` result has to come from a person playing by hand against the OneHundo-signed pack (what to read: [§3.3](#33-isolated-spectator-smoke-test)).
 
 Sending the signal is enough: you may keep sending events, and they are recorded as `SELF_REPORTED`. You may also stop sending stat, state and unlock events for the rest of the session instead, or as well; that is your choice. The daemon's violation list also names `memory_poke` and `debug_console_override`, but nothing sets them today; a game reports all of these cases with `ONEHUNDO_SIGNAL_CHEAT_TOGGLE`.
 
@@ -242,6 +299,8 @@ $VALIDATE sidecar onehundo.sidecar.json
 
 This runs a throwaway `onehundod` next to (never instead of) the player's own: its own socket, lock, data, config and Game Health port, `--offline`, no notifications. Your real unlocks, journal and credentials are untouched, no account is needed, and an unsigned pack is fine. Linux, from this repository:
 
+> **It still reads real saves.** "Isolated" covers what the daemon writes, not what it reads. If a pack it loads has an enabled `observation` profile whose `watch_paths` point at the player's real save folder (most real game packs do), the throwaway daemon scans those saves at start and imports their achievements as `SELF_REPORTED` (the log says `initial scan: N imported`). Your first live unlock may then already show as unlocked. To keep the test clean, run it as a user or `$HOME` with no saves for the game, or judge results per session in `event_journal` rather than by `unlocked_count` (checklist below).
+
 ```bash
 # 0. Get onehundod: build onehundo-client (`cargo build --bins` -> target/debug/onehundod),
 #    or use the AppImage: `OneHundo-x86_64.AppImage start <onehundod args>` runs the same daemon.
@@ -289,13 +348,29 @@ ONEHUNDO_SOCKET="$T/onehundo.sock" ./build/port_quickstart
 rm -rf "$T"
 ```
 
-For your own game, replace the example binary and pack with yours and pass `--pack` your archive. What to look for:
+For your own game, replace the example binary and pack with yours and pass `--pack` your archive. If a launcher or builder must start your game, launch it that way with `ONEHUNDO_SOCKET` in the launcher's environment ([§1.3](#13-fail-open-and-resilience-guarantees)). What to look for:
 
 - `acked == emitted` in a SPECTATOR session: your events reach the daemon and are journaled.
 - Every run opens a session with a new `session_id`, and `plane_b_events_committed` rises by everything each run sent ([§1.4](#14-session-ids-one-fresh-uuid-per-launch)).
 - Every achievement you expect unlocks in a STANDARD session, and none unlocks early.
+- Loading a save that already holds achievements sends nothing: `emitted=0` for that session ([§1.6](#16-dont-unlock-on-save-load)).
 - `SELF_REPORTED` is correct here: the pack is unsigned. The same build becomes `TRUSTED` only with the OneHundo-signed pack that lists your `producer_id` ([§2.2](#22-the-rule-in-full)); `GET /health` shows `sessions[].semantic_producer_allowed` so you can check the listing.
-- Your save-state and cheat paths behave as in [§2.3](#23-fair-play-signals).
+- Your save-state and cheat paths behave as in [§2.3](#23-fair-play-signals). Lifecycle signals are not journal rows: check fair play in `GET /health` (`sessions[].fair_play_violation`, `sessions[].trust_classification`), not in `event_journal`.
+
+Reading results per event. The journal is `onehundo_state.db` in the daemon's `--data-dir`:
+
+```bash
+sqlite3 "$T/data/onehundo_state.db" \
+  "SELECT session_id, sequence_number, key, trust_classification, verification_state,
+          json_extract(provenance_json, '$.pack_verification')
+   FROM event_journal ORDER BY id"
+```
+
+- **`verification_state` = `UNVERIFIED` beside `TRUSTED` is normal.** At the default `LOCAL` tier events are `UNVERIFIED`; `verification_state` and `trust_classification` are separate dimensions ([§2.2](#22-the-rule-in-full), "Things that do not decide `TRUSTED`"). Read `trust_classification`.
+- **`unlocked_count` does not show upgrades.** If the achievement was already held as `SELF_REPORTED` (a Plane C import, see the note above), a live `TRUSTED` unlock leaves `unlocked_count` unchanged and sets `trusted_unlocked_at` on that achievement in `/v1/launchers/achievements` ([§2.4](#24-self-reported-first-verified-later)). Check `trust_classification` and `trusted_unlocked_at`, not the count.
+- **The pack is found without a sidecar or matching build ID.** When no other matcher fits (for example a `build_id` naming an official release, which a source build never has), the daemon matches the pack by the `canonical_game_id` in your `HELLO` ([§1.5](#15-let-the-daemon-find-your-build-onehundosidecarjson)).
+
+To see `TRUSTED` end to end, load the OneHundo-signed pack instead of yours and play by hand: no harness, bridge or replay ([§2.3](#23-fair-play-signals)). The unlock's row should read `TRUSTED` with `pack_verification` `VERIFIED_TRUSTED_KEY`.
 
 Without a pack, a `LOCAL` session's `UNLOCK_REQUEST` still records its key as a local unlock, which is enough for a first "is it connected" check; stats and states need a pack's rules.
 
