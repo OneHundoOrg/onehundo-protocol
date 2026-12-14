@@ -1,7 +1,7 @@
 # ADR-005: Plane B Producer Allowlist for TRUSTED
 
-- **Status:** Accepted (owner, 2026-12-02); client and platform follow in the same synchronized update
-- **Date:** 2026-12-02
+- **Status:** Accepted (owner, 2026-12-02; shelved the same day, landed 2026-12-14); client and platform follow in the same synchronized update
+- **Date:** 2026-12-02, landed 2026-12-14
 - **Deciders:** OneHundo owner
 - **Amends:** ADR-003
 
