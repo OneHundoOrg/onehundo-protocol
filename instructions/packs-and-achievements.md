@@ -54,17 +54,19 @@ The manifest identifies the game release, supported runtime profiles, matchers, 
 
 ## 3. Achievement Definition Structure
 
-Each achievement entry includes:
-- **`id`**: Unique alphanumeric identifier within the pack (e.g., `"defeat_cleric_beast"`).
+Each entry in the manifest's `achievements` array (`achievement_definition` in `manifest.schema.json`) includes:
+- **`canonical_achievement_id`**: Unique identifier within the pack (e.g., `"defeat_cleric_beast"`), matching `^[a-z0-9][a-z0-9._-]{1,127}$`.
 - **`title`**: Human-readable name.
 - **`description`**: Objective description.
-- **`points`**: Gamerscore points (e.g. 5, 10, 25, 50, 100).
-- **`progression_mode`**: Target mode (`STANDARD`, `ENCORE`, `SPECTATOR`).
-- **`trust_tier`**: Required trust tier (`LOCAL`, `VERIFIED_INTEGRATION`, `COMPETITIVE`).
-- **`trigger`**: Trigger conditions:
-  - For Plane A: Memory addresses, comparison operators, hit counts, resets (shared-memory or RetroArch network command polling).
-  - For Plane B: Semantic event predicates (e.g., `event == "STAT_INC" && stat == "bosses_killed" && value >= 1`).
-  - For Plane C: Declarative save file rules (`rules/save.json`: binary offsets/bitflags, JSON dot-paths, INI/key-value keys, magic signatures) evaluated as `LOCAL` / `LOCALLY_OBSERVED` / `UNVERIFIED`.
+- **`points`**: Integer 0–1000.
+- **`supported_modes`**: Modes the achievement can unlock in (`STANDARD`, `ENCORE`, `SPECTATOR`).
+- **`minimum_trust_tier`**: Trust tier needed for a `VERIFIED` state (`LOCAL`, `VERIFIED_INTEGRATION`, `COMPETITIVE`).
+- Optional **`hidden`**, **`icon_path`** (under `assets/`) and **`oap_achievement_id`**.
+
+Triggers live in each profile's `rules_file`, not in the achievement entry:
+  - Plane A (`profiles.memory`): `{"memory_rules": [...]}` with memory addresses, comparison operators, hit counts, resets (shared-memory or RetroArch network command polling).
+  - Plane B (`profiles.semantic`): `{"rules": [...]}`, e.g. `{"achievement_id": "ach_bosses", "event": "STAT_INC", "stat": "bosses_killed", "op": ">=", "threshold": 1}` (see §2 and `docs/integrations/ports-and-recomps.md` §3.1).
+  - Plane C (`profiles.observation`): declarative save file rules (`rules/save.json`: binary offsets/bitflags, JSON dot-paths, INI/key-value keys, magic signatures) evaluated as `LOCAL` / `LOCALLY_OBSERVED` / `UNVERIFIED`.
 
 ---
 

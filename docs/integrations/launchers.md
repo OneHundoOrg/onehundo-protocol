@@ -4,6 +4,8 @@ For launchers, frontends and build tools that **start** games but do not instrum
 
 Everything here is optional and vendor-neutral. A launcher that does nothing still works: the daemon also finds games by scanning running processes.
 
+Instrumenting the game itself (a port, decomp or recomp)? See the [Ports, Decomps & Recomps Guide](ports-and-recomps.md). Publishing a pack for a game your launcher starts? See [Pack Submission & Signing](pack-submission.md).
+
 ---
 
 ## Local-first, no account
@@ -11,7 +13,7 @@ Everything here is optional and vendor-neutral. A launcher that does nothing sti
 - `onehundod` evaluates `.onehundo` packs **entirely on the player's machine**. No login, account or network connection is needed to unlock or list achievements.
 - Every endpoint below is served on **loopback only** (`127.0.0.1:19850`). Nothing a launcher sends leaves the machine.
 - The daemon sends data to the cloud only after the player signs in to sync. `onehundod --offline` blocks every outbound request, even when a platform URL or credentials are on disk. There is no telemetry.
-- Launcher reports and sidecars only **identify** a game. They never make an unlock `TRUSTED`; trust comes only from live runtime evidence and signed packs.
+- Launcher reports and sidecars only **identify** a game. They never make an unlock `TRUSTED`; trust comes only from live runtime evidence and signed packs ([the full rule](ports-and-recomps.md#22-the-rule-in-full)).
 
 ## Calling rules
 
@@ -158,7 +160,7 @@ Rules:
 
 ## Canonical `recomp_game_id` values
 
-Values the bundled packs match (case-insensitive). Each installed pack's `recomp_game_id` matchers are authoritative. If your port is missing, report `canonical_game_id` or ask for a pack.
+Values the bundled packs match (case-insensitive). Each installed pack's `recomp_game_id` matchers are authoritative. If your port is missing, report `canonical_game_id`, or write and [submit a pack](pack-submission.md).
 
 | `recomp_game_id` | Game (`canonical_game_id`) | Pack |
 | :--- | :--- | :--- |
@@ -175,7 +177,6 @@ Values the bundled packs match (case-insensitive). Each installed pack's `recomp
 | `unleashed_recomp` | Sonic Unleashed (`sega.sonic_unleashed`) | `sega.sonic_unleashed.recomp` |
 | `bbport` | Bloodborne (`sony.bloodborne`) | `sony.bloodborne.bbport.pc` |
 | `SPRJ0005`, `supermedo`, `sacredfire` | Bloodborne (`sony.bloodborne`) | `sony.bloodborne.forks` |
-| `scarlettport` | Grand Theft Auto VI (`rockstar.gta6`) | `rockstar.gta6.starter` |
 
 ---
 
