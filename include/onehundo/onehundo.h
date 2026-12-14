@@ -121,7 +121,11 @@ typedef enum onehundo_lifecycle_signal {
     ONEHUNDO_SIGNAL_SAVE_STATE_LOAD = 2, /**< Save state restored; evaluation must rewind/reset */
     ONEHUNDO_SIGNAL_SOFT_RESET      = 3, /**< Software/warm reset triggered */
     ONEHUNDO_SIGNAL_HARD_RESET      = 4, /**< Hard power cycle / cold reboot */
-    ONEHUNDO_SIGNAL_FRAME_GAP       = 5  /**< Explicit buffer overflow or dropped frame notification */
+    ONEHUNDO_SIGNAL_FRAME_GAP       = 5, /**< Explicit buffer overflow or dropped frame notification */
+    ONEHUNDO_SIGNAL_CHEAT_TOGGLE    = 6  /**< Cheat, debug menu/console, noclip, memory editor or similar
+                                              turned on: a fair-play violation (`cheat_toggle`), so the
+                                              session's later unlocks are SELF_REPORTED. Send it once
+                                              when the first such tool is used; frame_gap_count is 0. */
 } onehundo_lifecycle_signal_t;
 
 /* ========================================================================= */
@@ -400,7 +404,7 @@ int32_t onehundo_arena_publish_slot(
 );
 
 /**
- * Emit an explicit lifecycle signal (e.g. frame reset, save load, or frame gap).
+ * Emit an explicit lifecycle signal (e.g. frame reset, save load, frame gap, or cheat toggle).
  *
  * @param ctx Client context handle.
  * @param signal ONEHUNDO_SIGNAL_*

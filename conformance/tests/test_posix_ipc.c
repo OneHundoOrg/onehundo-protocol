@@ -29,8 +29,10 @@ typedef struct mock_daemon_args {
     uint32_t hello_received;
     uint32_t arena_reg_received;
     uint32_t goodbye_received;
+    uint32_t lifecycle_received;
     char last_hello_payload[1024];
     char last_event_payload[2560];
+    char last_lifecycle_payload[256];
 } mock_daemon_args_t;
 
 static bool read_exact(int fd, void *buf, size_t len) {
@@ -95,6 +97,11 @@ static void *mock_daemon_thread(void *arg) {
             ack.sequence_number = hdr.sequence_number;
             assert(write(client_fd, &ack, sizeof(ack)) == (ssize_t)sizeof(ack));
             assert(write(client_fd, ack_json, (size_t)ack_len) == (ssize_t)ack_len);
+        } else if (hdr.msg_type == ONEHUNDO_MSG_LIFECYCLE_SIGNAL) {
+            args->lifecycle_received++;
+            if (hdr.payload_length < sizeof(args->last_lifecycle_payload)) {
+                memcpy(args->last_lifecycle_payload, payload, hdr.payload_length + 1U);
+            }
         } else if (hdr.msg_type == ONEHUNDO_MSG_GOODBYE) {
             args->goodbye_received++;
             break;
@@ -343,6 +350,134 @@ static void test_xdg_runtime_socket_discovery(void) {
     }
 }
 
+/* One session against a fresh mock daemon: init with `session_id` (NULL = generated), send one
+ * event and, when `signal` is non-zero, one lifecycle signal, then shut down. */
+static void run_mock_session(const char *session_id, uint32_t signal, mock_daemon_args_t *out) {
+    char sock_path[108];
+    int listen_fd;
+    struct sockaddr_un addr;
+    pthread_t daemon_tid;
+    onehundo_client_config_t cfg;
+    onehundo_context_t *ctx = NULL;
+    onehundo_diagnostics_t diag;
+    int tries;
+
+    snprintf(sock_path, sizeof(sock_path), "/tmp/onehundo_sess_%ld.sock", (long)getpid());
+    unlink(sock_path);
+    listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    assert(listen_fd >= 0);
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, sock_path, sizeof(addr.sun_path) - 1U);
+    assert(bind(listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    assert(listen(listen_fd, 4) == 0);
+
+    memset(out, 0, sizeof(*out));
+    out->listen_fd = listen_fd;
+    assert(pthread_create(&daemon_tid, NULL, mock_daemon_thread, out) == 0);
+
+    onehundo_client_config_init(&cfg);
+    cfg.canonical_game_id = "example.port_quickstart";
+    cfg.producer_id = "port_quickstart_pc";
+    cfg.session_id = session_id;
+    cfg.ipc_endpoint_path = sock_path;
+    assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_OK);
+    if (signal != 0U) {
+        assert(onehundo_emit_lifecycle_signal(ctx, signal, 0U) == ONEHUNDO_OK);
+    }
+    assert(onehundo_unlock_request(ctx, "boss_down") == ONEHUNDO_OK);
+    for (tries = 0; tries < 200; ++tries) {
+        memset(&diag, 0, sizeof(diag));
+        diag.struct_size = sizeof(diag);
+        assert(onehundo_get_diagnostics(ctx, &diag, sizeof(diag)) == ONEHUNDO_OK);
+        if (diag.events_acked == 1U) {
+            break;
+        }
+        {
+            struct timespec ts = {0, 5000000};
+            nanosleep(&ts, NULL);
+        }
+    }
+    assert(diag.events_acked == 1U);
+    onehundo_shutdown(ctx);
+    assert(pthread_join(daemon_tid, NULL) == 0);
+    close(listen_fd);
+    unlink(sock_path);
+    assert(out->hello_received == 1U);
+}
+
+/* Copies the "session_id" value of a JSON payload into out[37]; false if absent or not 36 chars. */
+static bool extract_session_id(const char *json, char out[37]) {
+    const char *p = strstr(json, "\"session_id\":\"");
+    const char *end;
+    if (!p) {
+        return false;
+    }
+    p += strlen("\"session_id\":\"");
+    end = strchr(p, '"');
+    if (!end || end - p != 36) {
+        return false;
+    }
+    memcpy(out, p, 36U);
+    out[36] = '\0';
+    return true;
+}
+
+/* Lowercase RFC 4122 v4: xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx, y in [89ab]. */
+static bool is_uuid_v4(const char *s) {
+    size_t i;
+    if (strlen(s) != 36U) {
+        return false;
+    }
+    for (i = 0U; i < 36U; ++i) {
+        char c = s[i];
+        if (i == 8U || i == 13U || i == 18U || i == 23U) {
+            if (c != '-') {
+                return false;
+            }
+        } else if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
+            return false;
+        }
+    }
+    return s[14] == '4' && (s[19] == '8' || s[19] == '9' || s[19] == 'a' || s[19] == 'b');
+}
+
+static void test_null_session_id_generates_fresh_uuid_v4(void) {
+    mock_daemon_args_t first;
+    mock_daemon_args_t second;
+    mock_daemon_args_t explicit_id;
+    char id_a[37];
+    char id_b[37];
+    char id_event[37];
+
+    run_mock_session(NULL, 0U, &first);
+    run_mock_session("", 0U, &second);
+    assert(extract_session_id(first.last_hello_payload, id_a));
+    assert(extract_session_id(second.last_hello_payload, id_b));
+    assert(is_uuid_v4(id_a));
+    assert(is_uuid_v4(id_b));
+    assert(strcmp(id_a, id_b) != 0);
+    assert(strcmp(id_a, "00000000-0000-4000-8000-000000000001") != 0);
+    /* Events carry the same generated session as HELLO. */
+    assert(extract_session_id(first.last_event_payload, id_event));
+    assert(strcmp(id_a, id_event) == 0);
+
+    /* An explicit session ID is used as given. */
+    run_mock_session("550e8400-e29b-41d4-a716-446655440000", 0U, &explicit_id);
+    assert(strstr(explicit_id.last_hello_payload, "\"session_id\":\"550e8400-e29b-41d4-a716-446655440000\"") != NULL);
+}
+
+static void test_cheat_toggle_lifecycle_signal(void) {
+    mock_daemon_args_t d;
+    run_mock_session(NULL, ONEHUNDO_SIGNAL_CHEAT_TOGGLE, &d);
+    assert(d.lifecycle_received == 1U);
+    /* The new signal value plus the cheat_toggle field older daemons already act on. */
+    assert(strcmp(d.last_lifecycle_payload, "{\"signal\":6,\"frame_gap_count\":0,\"cheat_toggle\":true}") == 0);
+
+    run_mock_session(NULL, ONEHUNDO_SIGNAL_SAVE_STATE_LOAD, &d);
+    assert(strcmp(d.last_lifecycle_payload, "{\"signal\":2,\"frame_gap_count\":0}") == 0);
+}
+
 int main(void) {
     char sock_path[108];
     int listen_fd;
@@ -444,6 +579,8 @@ int main(void) {
     test_xdg_runtime_socket_discovery();
     test_json_escaping_prevents_injection();
     test_late_daemon_connect_and_reconnect();
+    test_null_session_id_generates_fresh_uuid_v4();
+    test_cheat_toggle_lifecycle_signal();
     printf("POSIX IPC & shm_open test PASSED.\n");
     return 0;
 }

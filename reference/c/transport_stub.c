@@ -8,10 +8,12 @@
  */
 
 #include "onehundo_internal.h"
+#include "onehundo_uuid.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 struct onehundo_context {
     char canonical_game_id[128];
@@ -111,7 +113,15 @@ int32_t onehundo_init(
     if (config->session_id && config->session_id[0] != '\0') {
         oh_safe_strcpy(ctx->session_id, sizeof(ctx->session_id), config->session_id);
     } else {
-        oh_safe_strcpy(ctx->session_id, sizeof(ctx->session_id), "00000000-0000-4000-8000-000000000001");
+        /* Headless stub: no OS CSPRNG in portable C99, so always the non-constant fallback. */
+        unsigned char bytes[16];
+        oh_uuid_fallback_fill(
+            bytes,
+            (uint64_t)time(NULL),
+            (uint64_t)clock(),
+            (uint64_t)(uintptr_t)ctx
+        );
+        oh_uuid_v4_format(bytes, ctx->session_id);
     }
 
     ctx->ingestion_plane = config->ingestion_plane;
@@ -329,7 +339,7 @@ int32_t onehundo_emit_lifecycle_signal(
     if (!ctx) {
         return ONEHUNDO_ERR_INVALID_ARGUMENT;
     }
-    if (signal < ONEHUNDO_SIGNAL_NORMAL_FRAME || signal > ONEHUNDO_SIGNAL_FRAME_GAP) {
+    if (signal < ONEHUNDO_SIGNAL_NORMAL_FRAME || signal > ONEHUNDO_SIGNAL_CHEAT_TOGGLE) {
         return ONEHUNDO_ERR_INVALID_ARGUMENT;
     }
     if (signal == ONEHUNDO_SIGNAL_FRAME_GAP) {

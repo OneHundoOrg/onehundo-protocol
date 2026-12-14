@@ -59,9 +59,10 @@
         "SAVE_STATE_LOAD",
         "SOFT_RESET",
         "HARD_RESET",
-        "FRAME_GAP"
+        "FRAME_GAP",
+        "CHEAT_TOGGLE"
       ],
-      "description": "Explicit Plane A frame lifecycle signal."
+      "description": "Explicit lifecycle signal. SAVE_STATE_LOAD, an excessive FRAME_GAP and CHEAT_TOGGLE (cheat, debug menu, noclip, memory editor or similar turned on) are fair-play violations: the session's later unlocks are SELF_REPORTED."
     },
     "receipt_status": {
       "type": "string",

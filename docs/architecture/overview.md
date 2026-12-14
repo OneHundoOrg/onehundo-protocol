@@ -11,7 +11,7 @@
 - **Characteristics:**
   - Described memory regions with base guest address, length, host pointer, endianness, and coherence flags.
   - Zero-copy shared memory slots managed by an atomic four-state lifecycle: `FREE` -> `WRITING` -> `READY` -> `READING` -> `FREE`.
-  - Frame lifecycle signals: `NORMAL_FRAME`, `SAVE_STATE_LOAD`, `SOFT_RESET`, `HARD_RESET`, `FRAME_GAP`.
+  - Lifecycle signals: `NORMAL_FRAME`, `SAVE_STATE_LOAD`, `SOFT_RESET`, `HARD_RESET`, `FRAME_GAP`, `CHEAT_TOGGLE` (fair play: `instructions/client-and-ipc.md` §5).
 
 ### Plane B: Semantic Events
 - **Target Runtimes:** Native source ports, game decompilations (`bbport`), and instrumented PC games.

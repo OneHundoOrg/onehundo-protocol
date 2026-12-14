@@ -4,12 +4,15 @@ Reference derivation of `trust_classification` (instructions/server-and-ecosyste
 Each case in conformance/fixtures/trust/classification-cases.json has the event fields, the daemon's
 provenance, the session's fair-play state, the matched pack's `profiles.semantic` (`pack_semantic`,
 null when it has none; a registered pack that matches is the same archive) and what the platform
-found; `expected` holds the daemon's and the platform's value.
+found; `expected` holds the daemon's and the platform's value. `session_lifecycle_signals`, when
+present, lists the lifecycle signals the session sent before the event: `SAVE_STATE_LOAD` and
+`CHEAT_TOGGLE` are fair-play violations (instructions/client-and-ipc.md section 5).
 """
 
 from typing import Any, Dict
 
 LIVE_EVIDENCE = {"DIRECT_INTEGRATION_EVENT", "RUNTIME_OBSERVED"}
+FAIR_PLAY_SIGNALS = {"SAVE_STATE_LOAD", "CHEAT_TOGGLE"}
 TRUSTED = "TRUSTED"
 SELF_REPORTED = "SELF_REPORTED"
 
@@ -21,6 +24,11 @@ def _live(case: Dict[str, Any], provenance: Dict[str, Any]) -> bool:
         and case["evidence_class"] in LIVE_EVIDENCE
         and case["verification_state"] != "REJECTED"
     )
+
+
+def _session_clean(case: Dict[str, Any]) -> bool:
+    signals = set(case.get("session_lifecycle_signals", []))
+    return case.get("session_fair_play_clean") is True and not (signals & FAIR_PLAY_SIGNALS)
 
 
 def _producer_allowed(case: Dict[str, Any], provenance: Dict[str, Any]) -> bool:
@@ -37,7 +45,7 @@ def daemon_classification(case: Dict[str, Any]) -> str:
     trusted = (
         _live(case, provenance)
         and provenance.get("pack_verification") == "VERIFIED_TRUSTED_KEY"
-        and case.get("session_fair_play_clean") is True
+        and _session_clean(case)
         and _producer_allowed(case, provenance)
     )
     return TRUSTED if trusted else SELF_REPORTED

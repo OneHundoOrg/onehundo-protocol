@@ -8,11 +8,13 @@
  * and links against any reference transport (onehundo_posix to reach a running onehundod,
  * onehundo_stub for headless tests).
  *
- * Usage: port_quickstart [--spectator | --load-state]
+ * Usage: port_quickstart [--spectator | --load-state | --cheat]
  *   --spectator   open the session in SPECTATOR mode: the daemon journals and acks every event
  *                 but records no unlock.
  *   --load-state  send ONEHUNDO_SIGNAL_SAVE_STATE_LOAD first, so the session has a fair-play
  *                 violation and its unlocks are SELF_REPORTED even with a trusted-key pack.
+ *   --cheat       send ONEHUNDO_SIGNAL_CHEAT_TOGGLE first (a cheat or debug tool was turned on);
+ *                 same effect, recorded as cheat_toggle.
  *
  * The socket comes from ipc_endpoint_path, else $ONEHUNDO_SOCKET, else
  * $XDG_RUNTIME_DIR/onehundo.sock, else /tmp/onehundo.sock (POSIX transport).
@@ -25,52 +27,13 @@
 #include <time.h>
 
 /* -------------------------------------------------------------------------- */
-/* Session ID: a fresh UUID v4 per run (the daemon dedupes on                 */
-/* producer_id + session_id + sequence_number, and sequence numbers restart   */
-/* at 1 every onehundo_init, so reusing a session ID drops the new events as  */
-/* duplicates).                                                               */
-/* -------------------------------------------------------------------------- */
-
-static void make_session_uuid(char out[37]) {
-    static const char hex[] = "0123456789abcdef";
-    unsigned char b[16];
-    size_t got = 0;
-    size_t i;
-    size_t o = 0;
-    FILE *f = fopen("/dev/urandom", "rb");
-
-    if (f) {
-        got = fread(b, 1, sizeof(b), f);
-        fclose(f);
-    }
-    if (got != sizeof(b)) {
-        /* No /dev/urandom (e.g. Windows): mix time, CPU clock and an address. Unique per run is
-         * all that matters here; use your platform's RNG in a real port. */
-        unsigned long seed = (unsigned long)time(NULL) ^ ((unsigned long)clock() << 16) ^ (unsigned long)(size_t)&got;
-        for (i = 0; i < sizeof(b); ++i) {
-            seed = seed * 1103515245UL + 12345UL;
-            b[i] = (unsigned char)(seed >> 16);
-        }
-    }
-    b[6] = (unsigned char)((b[6] & 0x0FU) | 0x40U); /* version 4 */
-    b[8] = (unsigned char)((b[8] & 0x3FU) | 0x80U); /* RFC 4122 variant */
-
-    for (i = 0; i < sizeof(b); ++i) {
-        if (i == 4 || i == 6 || i == 8 || i == 10) {
-            out[o++] = '-';
-        }
-        out[o++] = hex[b[i] >> 4];
-        out[o++] = hex[b[i] & 0x0FU];
-    }
-    out[o] = '\0';
-}
-
-/* -------------------------------------------------------------------------- */
 /* Thin fail-open wrappers: the game never checks a return value.             */
 /* -------------------------------------------------------------------------- */
 
 static onehundo_context_t *g_oh = NULL;
 
+/* session_id NULL: the SDK generates a fresh RFC 4122 v4 UUID for this run. Pass your own UUID
+ * instead if you want to log or correlate it; never reuse one across runs. */
 static void oh_init(const char *session_id, bool spectator) {
     onehundo_client_config_t cfg;
     onehundo_client_config_init(&cfg);
@@ -93,6 +56,14 @@ static void oh_unlock(const char *id) { if (g_oh) { (void)onehundo_unlock_reques
 static void oh_on_save_state_loaded(void) {
     if (g_oh) {
         (void)onehundo_emit_lifecycle_signal(g_oh, ONEHUNDO_SIGNAL_SAVE_STATE_LOAD, 0U);
+    }
+}
+
+/* Call once when the player first turns on a cheat, debug menu or console, noclip, a memory
+ * editor or similar. */
+static void oh_on_cheat_enabled(void) {
+    if (g_oh) {
+        (void)onehundo_emit_lifecycle_signal(g_oh, ONEHUNDO_SIGNAL_CHEAT_TOGGLE, 0U);
     }
 }
 
@@ -135,19 +106,20 @@ static void report_and_wait_for_acks(void) {
 }
 
 int main(int argc, char **argv) {
-    char session_id[37];
-    bool spectator = (argc > 1 && strcmp(argv[1], "--spectator") == 0);
-    bool load_state = (argc > 1 && strcmp(argv[1], "--load-state") == 0);
+    const char *flag = (argc > 1) ? argv[1] : "";
+    bool spectator = (strcmp(flag, "--spectator") == 0);
 
-    make_session_uuid(session_id);
-    oh_init(session_id, spectator);
-    printf("OneHundo SDK %s, session %s, mode %s\n",
-           onehundo_version_string(), session_id, spectator ? "SPECTATOR" : "STANDARD");
+    oh_init(NULL, spectator);
+    printf("OneHundo SDK %s, mode %s\n", onehundo_version_string(), spectator ? "SPECTATOR" : "STANDARD");
+
+    /* Fair-play signals: this session's unlocks become SELF_REPORTED. */
+    if (strcmp(flag, "--load-state") == 0) {
+        oh_on_save_state_loaded();
+    } else if (strcmp(flag, "--cheat") == 0) {
+        oh_on_cheat_enabled();
+    }
 
     /* Gameplay facts. Rules in port_quickstart_pack/achievements/default.json turn them into unlocks. */
-    if (load_state) {
-        oh_on_save_state_loaded(); /* this session's unlocks become SELF_REPORTED */
-    }
     oh_state("area", "town");             /* first_steps   (STATE_OBSERVE rule) */
     oh_stat_set("coins", 12);             /* pocket_money  (STAT rule, >= 10) */
     oh_stat_inc("enemies_defeated", 1);

@@ -80,7 +80,7 @@ An event is `TRUSTED` only when **all** hold; otherwise it is `SELF_REPORTED`:
 1. `source_kind` is `LIVE_RUNTIME` and `event_kind` is not `OBSERVATION_IMPORT`;
 2. `evidence_class` is `DIRECT_INTEGRATION_EVENT` or `RUNTIME_OBSERVED`;
 3. the matched pack's verification is `VERIFIED_TRUSTED_KEY`;
-4. the event belongs to a known session with no fair-play violation (save-state load, cheat toggle, debug override, excessive `FRAME_GAP`), whatever its `trust_tier`;
+4. the event belongs to a known session with no fair-play violation (save-state load, cheat or debug toggle, excessive `FRAME_GAP`; runtimes report them with `ONEHUNDO_SIGNAL_SAVE_STATE_LOAD`, `ONEHUNDO_SIGNAL_CHEAT_TOGGLE` and `ONEHUNDO_SIGNAL_FRAME_GAP`, `client-and-ipc.md` §5), whatever its `trust_tier`;
 5. `verification_state` is not `REJECTED`;
 6. for a Plane B (`SEMANTIC_EVENT`) event, the matched pack enables `profiles.semantic` and lists the event's `producer_id` in `profiles.semantic.producer_ids` (ADR-005). A pack without that profile, or with it disabled, gives no producer `TRUSTED` Plane B unlocks. The plane decides, not the `evidence_class` a producer claims; Plane A events are unaffected.
 

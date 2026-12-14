@@ -51,6 +51,8 @@ if(WIN32)
         PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/reference/c
     )
+    # RtlGenRandom (session UUIDs); advapi32 is a default library for MSVC and MinGW.
+    target_link_libraries(onehundo_win32 PUBLIC advapi32)
 endif()
 
 # Reference bbport semantic integration example

@@ -11,6 +11,7 @@
 
 #include "onehundo_internal.h"
 #include "onehundo_json_fmt.h"
+#include "onehundo_uuid.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -23,6 +24,12 @@
 #include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+
+#if defined(__linux__) && defined(__GLIBC__) && \
+    (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 25))
+#include <sys/random.h>
+#define ONEHUNDO_POSIX_HAVE_GETRANDOM 1
+#endif
 
 #define ONEHUNDO_POSIX_OFFLINE_RING_CAP      256U
 #define ONEHUNDO_POSIX_RECONNECT_INTERVAL_NS 500000000ULL
@@ -94,6 +101,64 @@ static void posix_safe_strcpy(char *dst, size_t dst_cap, const char *src) {
     }
     memcpy(dst, src, len);
     dst[len] = '\0';
+}
+
+/* Fill `buf` from the OS CSPRNG without blocking: getrandom(GRND_NONBLOCK) on glibc >= 2.25,
+ * else /dev/urandom. Returns false only when neither is available. */
+static bool posix_random_bytes(unsigned char *buf, size_t len) {
+    size_t got = 0U;
+    int fd;
+#ifdef ONEHUNDO_POSIX_HAVE_GETRANDOM
+    while (got < len) {
+        ssize_t n = getrandom(buf + got, len - got, GRND_NONBLOCK);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        got += (size_t)n;
+    }
+    if (got == len) {
+        return true;
+    }
+    got = 0U;
+#endif
+    fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return false;
+    }
+    while (got < len) {
+        ssize_t n = read(fd, buf + got, len - got);
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n <= 0) {
+            break;
+        }
+        got += (size_t)n;
+    }
+    close(fd);
+    return got == len;
+}
+
+/* A fresh RFC 4122 UUID v4 for a session whose config gave none (see onehundo_uuid.h). */
+static void posix_generate_session_id(const onehundo_context_t *ctx, char out[OH_UUID_STR_LEN]) {
+    unsigned char bytes[16];
+    if (!posix_random_bytes(bytes, sizeof(bytes))) {
+        struct timespec rt;
+        uint64_t wall = 0U;
+        if (clock_gettime(CLOCK_REALTIME, &rt) == 0) {
+            wall = ((uint64_t)rt.tv_sec * 1000000000ULL) + (uint64_t)rt.tv_nsec;
+        }
+        oh_uuid_fallback_fill(
+            bytes,
+            wall,
+            posix_monotonic_ns(),
+            ((uint64_t)getpid() << 32) ^ (uint64_t)(uintptr_t)ctx
+        );
+    }
+    oh_uuid_v4_format(bytes, out);
 }
 
 static void posix_resolve_socket_path(
@@ -480,7 +545,7 @@ int32_t onehundo_init(
     if (config->session_id && config->session_id[0] != '\0') {
         posix_safe_strcpy(ctx->session_id, sizeof(ctx->session_id), config->session_id);
     } else {
-        posix_safe_strcpy(ctx->session_id, sizeof(ctx->session_id), "00000000-0000-4000-8000-000000000001");
+        posix_generate_session_id(ctx, ctx->session_id);
     }
     if (config->ipc_endpoint_path && config->ipc_endpoint_path[0] != '\0') {
         posix_safe_strcpy(ctx->configured_socket_path, sizeof(ctx->configured_socket_path), config->ipc_endpoint_path);
@@ -775,14 +840,22 @@ int32_t onehundo_emit_lifecycle_signal(
     if (!ctx) {
         return ONEHUNDO_ERR_INVALID_ARGUMENT;
     }
-    if (signal < ONEHUNDO_SIGNAL_NORMAL_FRAME || signal > ONEHUNDO_SIGNAL_FRAME_GAP) {
+    if (signal < ONEHUNDO_SIGNAL_NORMAL_FRAME || signal > ONEHUNDO_SIGNAL_CHEAT_TOGGLE) {
         return ONEHUNDO_ERR_INVALID_ARGUMENT;
     }
     if (signal == ONEHUNDO_SIGNAL_FRAME_GAP) {
         oh_atomic_u64_fetch_add(&ctx->frame_gaps_recorded, frame_gap_count ? frame_gap_count : 1U);
     }
 
-    len = snprintf(payload, sizeof(payload), "{\"signal\":%u,\"frame_gap_count\":%u}", (unsigned)signal, (unsigned)frame_gap_count);
+    /* CHEAT_TOGGLE also sets "cheat_toggle": daemons from before the signal existed act on it. */
+    len = snprintf(
+        payload,
+        sizeof(payload),
+        "{\"signal\":%u,\"frame_gap_count\":%u%s}",
+        (unsigned)signal,
+        (unsigned)frame_gap_count,
+        (signal == ONEHUNDO_SIGNAL_CHEAT_TOGGLE) ? ",\"cheat_toggle\":true" : ""
+    );
     if (len < 0 || (size_t)len >= sizeof(payload)) {
         return ONEHUNDO_ERR_BUFFER_TOO_SMALL;
     }

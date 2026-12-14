@@ -27,6 +27,7 @@ const LIFECYCLE_SIGNALS: &[&str] = &[
     "SOFT_RESET",
     "HARD_RESET",
     "FRAME_GAP",
+    "CHEAT_TOGGLE",
 ];
 const SLOT_STATES: &[&str] = &["FREE", "WRITING", "READY", "READING"];
 const SEMANTIC_EVENT_TYPES: &[&str] = &["STAT_SET", "STAT_INC", "STATE_OBSERVE", "UNLOCK_REQUEST"];

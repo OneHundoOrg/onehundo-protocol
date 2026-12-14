@@ -818,6 +818,118 @@
         "daemon": "SELF_REPORTED",
         "platform": "SELF_REPORTED"
       }
+    },
+    {
+      "name": "plane_b_after_cheat_toggle",
+      "note": "ONEHUNDO_SIGNAL_CHEAT_TOGGLE earlier in the session is a fair-play violation (cheat_toggle): later unlocks are SELF_REPORTED even from a listed producer on a trusted-key pack.",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "DIRECT_INTEGRATION_EVENT",
+      "verification_state": "VERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
+      },
+      "expected": {
+        "daemon": "SELF_REPORTED",
+        "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "session_lifecycle_signals": [
+        "CHEAT_TOGGLE"
+      ]
+    },
+    {
+      "name": "plane_b_after_save_state_load",
+      "note": "ONEHUNDO_SIGNAL_SAVE_STATE_LOAD earlier in the session is a fair-play violation (save_state_load).",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "DIRECT_INTEGRATION_EVENT",
+      "verification_state": "VERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
+      },
+      "expected": {
+        "daemon": "SELF_REPORTED",
+        "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "session_lifecycle_signals": [
+        "SAVE_STATE_LOAD"
+      ]
+    },
+    {
+      "name": "plane_b_after_soft_reset",
+      "note": "A soft or hard reset is not a fair-play violation.",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "DIRECT_INTEGRATION_EVENT",
+      "verification_state": "VERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
+      },
+      "expected": {
+        "daemon": "TRUSTED",
+        "platform": "TRUSTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "session_lifecycle_signals": [
+        "SOFT_RESET",
+        "HARD_RESET"
+      ]
     }
   ]
 }
