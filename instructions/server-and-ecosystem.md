@@ -71,6 +71,7 @@ The daemon attaches `provenance` (OpenAPI `EventProvenance`) to every synced eve
 
 - `source_kind`: `LIVE_RUNTIME` (Plane A memory evaluation or Plane B semantic events from a running game), `FILE_IMPORT` (Plane C save, trophy or export files read from disk, e.g. Longshot `progress.sav`, `trophies.jsonl`), `MANUAL` (records handed to the daemon by a person or tool).
 - When a pack was matched: `pack_id`, `pack_version`, `pack_sha256` (archive digest), `pack_verification` (§4.2 of `packs-and-achievements.md`), and `pack_key_id` / `pack_key_fingerprint` when the pack carries a signature whose key decodes.
+- For `LIVE_RUNTIME`: `ingestion_plane`, `MEMORY_ARENA` (Plane A) or `SEMANTIC_EVENT` (Plane B) (ADR-005). Daemons before ADR-005 omit it; it then counts as `SEMANTIC_EVENT`.
 
 ### 4.2 Daemon rule
 
@@ -79,14 +80,15 @@ An event is `TRUSTED` only when **all** hold; otherwise it is `SELF_REPORTED`:
 1. `source_kind` is `LIVE_RUNTIME` and `event_kind` is not `OBSERVATION_IMPORT`;
 2. `evidence_class` is `DIRECT_INTEGRATION_EVENT` or `RUNTIME_OBSERVED`;
 3. the matched pack's verification is `VERIFIED_TRUSTED_KEY`;
-4. the event belongs to a known session with no fair-play violation (save-state load, cheat toggle, debug override, excessive `FRAME_GAP`), whatever its `trust_tier`;
-5. `verification_state` is not `REJECTED`.
+4. the event belongs to a known session with no fair-play violation (save-state load, cheat or debug toggle, excessive `FRAME_GAP`; runtimes report them with `ONEHUNDO_SIGNAL_SAVE_STATE_LOAD`, `ONEHUNDO_SIGNAL_CHEAT_TOGGLE` and `ONEHUNDO_SIGNAL_FRAME_GAP`, `client-and-ipc.md` §5), whatever its `trust_tier`;
+5. `verification_state` is not `REJECTED`;
+6. for a Plane B (`SEMANTIC_EVENT`) event, the matched pack enables `profiles.semantic` and lists the event's `producer_id` in `profiles.semantic.producer_ids` (ADR-005). A pack without that profile, or with it disabled, gives no producer `TRUSTED` Plane B unlocks. The plane decides, not the `evidence_class` a producer claims; Plane A events are unaffected.
 
 Plane C records are always `SELF_REPORTED` (`observation-record.schema.json` allows only that value). Rows journaled before this rule existed have no provenance and are `SELF_REPORTED`.
 
 ### 4.3 Platform rule
 
-The daemon runs on the player's machine, so its value is advisory. The platform stores the claim as sent and derives its own value: `TRUSTED` only when the daemon sent `TRUSTED`, rules 1, 2 and 5 hold, the event is `ACCEPTED`, `provenance.pack_id` and `provenance.pack_sha256` equal a server-registered pack for that `canonical_game_id`, and the platform's own verification of that pack's signature (registered manifest + entry digests, platform keyring) is `VERIFIED_TRUSTED_KEY`. The platform never upgrades `SELF_REPORTED`. `SyncEventResult.trust_classification` and `AchievementProgressionEntry.trust_classification` carry the platform's value.
+The daemon runs on the player's machine, so its value is advisory. The platform stores the claim as sent and derives its own value: `TRUSTED` only when the daemon sent `TRUSTED`, rules 1, 2 and 5 hold, rule 6 holds against the registered pack's manifest (plane from `provenance.ingestion_plane`, `SEMANTIC_EVENT` when absent), the event is `ACCEPTED`, `provenance.pack_id` and `provenance.pack_sha256` equal a server-registered pack for that `canonical_game_id`, and the platform's own verification of that pack's signature (registered manifest + entry digests, platform keyring) is `VERIFIED_TRUSTED_KEY`. The platform never upgrades `SELF_REPORTED`. `SyncEventResult.trust_classification` and `AchievementProgressionEntry.trust_classification` carry the platform's value.
 
 Earliest unlock times are kept per classification and never mixed: `AchievementProgressionEntry.earliest_trusted_at` and `earliest_self_reported_at`. A later `TRUSTED` unlock never takes an earlier `SELF_REPORTED` time, and once there is a `TRUSTED` unlock, `unlocked_at` is the earliest `TRUSTED` time. When an event is the first `TRUSTED` unlock of an achievement that was only `SELF_REPORTED` until then, `SyncEventResult.upgraded_to_trusted` is `true`. `newly_unlocked` marks the first unlock of any kind. Clients celebrate both the same way. Raw events stay stored as received.
 

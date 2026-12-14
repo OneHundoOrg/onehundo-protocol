@@ -1,0 +1,8 @@
+{
+  "rules": [
+    { "achievement_id": "first_steps", "event": "STATE_OBSERVE", "key": "area", "value": "town" },
+    { "achievement_id": "pocket_money", "event": "STAT_SET", "stat": "coins", "op": ">=", "threshold": 10 },
+    { "achievement_id": "monster_hunter", "event": "STAT_INC", "stat": "enemies_defeated", "op": ">=", "threshold": 3 },
+    { "achievement_id": "boss_down", "event": "UNLOCK_REQUEST" }
+  ]
+}

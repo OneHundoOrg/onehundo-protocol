@@ -1,6 +1,6 @@
 # ADR-006: Pack Index and Pack Updates Without a Client Release
 
-- **Status:** Accepted (ADR-005 is the shelved producer allowlist, kept only in `archive/adr-005-producer-allowlist`)
+- **Status:** Accepted
 - **Date:** 2026-12-06
 - **Deciders:** OneHundo owner (asked 2026-12-06 that packs update without a client release, and that only trusted-key packs install)
 

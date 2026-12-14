@@ -503,6 +503,10 @@ def check_trust_classification() -> None:
     for name in ("newly_unlocked", "upgraded_to_trusted"):
         assert components["SyncEventResult"]["properties"][name]["type"] == "boolean", f"SyncEventResult.{name} is a boolean"
         assert name not in components["SyncEventResult"]["required"], f"SyncEventResult.{name} must stay optional"
+    plane = components["EventProvenance"]["properties"]["ingestion_plane"]
+    assert plane["enum"] == ["MEMORY_ARENA", "SEMANTIC_EVENT"], "only live planes (ADR-005)"
+    assert set(plane["enum"]) <= set(dims["ingestion_plane"]["enum"])
+    assert "ingestion_plane" not in components["EventProvenance"]["required"], "ingestion_plane must stay optional"
     for name in ("earliest_trusted_at", "earliest_self_reported_at"):
         assert name in components["AchievementProgressionEntry"]["properties"], f"AchievementProgressionEntry lacks {name}"
         assert name not in components["AchievementProgressionEntry"]["required"], f"{name} must stay optional"
@@ -607,6 +611,20 @@ def check_sidecar_contract() -> None:
     print(f"[OK] Verified {len(valid)} valid and {len(invalid) + 1} rejected onehundo.sidecar.json cases (schema and validator agree)")
 
 
+def check_example_pack() -> None:
+    """The adoption kit's example pack (docs/integrations/ports-and-recomps.md) must pass --strict."""
+    src = ROOT / "reference" / "examples" / "port_quickstart_pack"
+    with tempfile.TemporaryDirectory() as td:
+        archive = Path(td) / "example.port_quickstart.onehundo"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            for f in sorted(p for p in src.rglob("*") if p.is_file()):
+                zf.write(f, f.relative_to(src).as_posix())
+        for args in (["pack"], ["pack", "--strict"]):
+            res = subprocess.run([str(VALIDATOR_BIN), *args, str(archive)], capture_output=True, text=True, check=False)
+            assert res.returncode == 0, f"example pack failed {' '.join(args)}:\n{res.stderr}"
+    print("[OK] Verified reference/examples/port_quickstart_pack passes pack and pack --strict")
+
+
 def main() -> int:
     check_json_schemas()
     check_openapi_spec()
@@ -618,6 +636,7 @@ def main() -> int:
     check_trust_classification()
     check_pack_index()
     check_sidecar_contract()
+    check_example_pack()
     print("ALL CONFORMANCE CHECKS PASSED.")
     return 0
 

@@ -2,6 +2,14 @@
 
 This guide explains how developers of emulators, recompilations, source ports, and tools integrate with `onehundo-protocol`.
 
+## Adoption kit
+
+| You are… | Start here |
+| :--- | :--- |
+| A native port, decomp or recomp developer | [Ports, Decomps & Recomps Guide](ports-and-recomps.md): fail-open quickstart, Verified (`TRUSTED`) rules, pack authoring, isolated smoke test |
+| Ready to publish a pack | [Pack Submission & Signing](pack-submission.md): lifecycle, checklist, review, OneHundo-only signing |
+| A launcher, frontend or build tool | [Launcher Integration Guide](launchers.md): loopback API, `onehundo.sidecar.json` |
+
 ---
 
 ## Choosing Your Ingestion Plane
@@ -19,36 +27,4 @@ Launchers and build tools that start games (and do not instrument them) report t
 
 ## Plane B Quickstart (Native Source Ports / Decompilations)
 
-Include `<onehundo/onehundo.h>` in your game project. Initialize the client at game startup:
-
-```c
-#include <onehundo/onehundo.h>
-
-static onehundo_context_t *g_oh_ctx = NULL;
-
-void game_init(void) {
-    onehundo_client_config_t config;
-    onehundo_client_config_init(&config);
-    config.canonical_game_id = "sony.bloodborne";
-    config.producer_id = "bbport_pc_x64";
-    config.ingestion_plane = ONEHUNDO_PLANE_SEMANTIC_EVENT;
-
-    onehundo_init(&g_oh_ctx, &config, sizeof(config));
-}
-
-void on_boss_killed(const char *boss_id) {
-    if (g_oh_ctx) {
-        onehundo_stat_inc(g_oh_ctx, "bosses_defeated", 1);
-        onehundo_state_observe(g_oh_ctx, "last_defeated_boss", boss_id);
-    }
-}
-
-void game_shutdown(void) {
-    if (g_oh_ctx) {
-        onehundo_shutdown(g_oh_ctx);
-        g_oh_ctx = NULL;
-    }
-}
-```
-
-Calls to `onehundo_*` are non-blocking and safe to call on rendering or gameplay threads.
+The quickstart, its fail-open guarantees and a compilable example ([`reference/examples/port_quickstart.c`](../../reference/examples/port_quickstart.c)) are in the [Ports, Decomps & Recomps Guide](ports-and-recomps.md#1-quickstart). In short: fill an `onehundo_client_config_t` (`canonical_game_id`, `producer_id`, a fresh UUID `session_id` per launch), call `onehundo_init` once, then `onehundo_stat_set` / `onehundo_stat_inc` / `onehundo_state_observe` / `onehundo_unlock_request` from gameplay code and `onehundo_shutdown` at exit. Calls never block and succeed with no daemon running; use one context from one thread at a time.

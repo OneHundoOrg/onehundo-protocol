@@ -214,8 +214,38 @@ static void test_plane_a_concurrent_slot_handoff(void) {
     onehundo_shutdown(ctx);
 }
 
+/* NULL / empty session_id: each init gets its own v4 UUID; CHEAT_TOGGLE is a valid signal. */
+static void test_generated_sessions_and_cheat_signal(void) {
+    onehundo_client_config_t cfg;
+    onehundo_context_t *a = NULL;
+    onehundo_context_t *b = NULL;
+    onehundo_captured_event_t ev_a;
+    onehundo_captured_event_t ev_b;
+
+    onehundo_client_config_init(&cfg);
+    cfg.canonical_game_id = "example.port_quickstart";
+    cfg.producer_id = "port_quickstart_pc";
+    assert(onehundo_init(&a, &cfg, sizeof(cfg)) == ONEHUNDO_OK);
+    cfg.session_id = "";
+    assert(onehundo_init(&b, &cfg, sizeof(cfg)) == ONEHUNDO_OK);
+    assert(onehundo_unlock_request(a, "boss_down") == ONEHUNDO_OK);
+    assert(onehundo_unlock_request(b, "boss_down") == ONEHUNDO_OK);
+    assert(onehundo_stub_pop_event(a, &ev_a));
+    assert(onehundo_stub_pop_event(b, &ev_b));
+    assert(strlen(ev_a.session_id) == 36U && ev_a.session_id[14] == '4');
+    assert(strchr("89ab", ev_a.session_id[19]) != NULL);
+    assert(strcmp(ev_a.session_id, ev_b.session_id) != 0);
+    assert(strcmp(ev_a.idempotency_key, ev_b.idempotency_key) != 0);
+
+    assert(onehundo_emit_lifecycle_signal(a, ONEHUNDO_SIGNAL_CHEAT_TOGGLE, 0U) == ONEHUNDO_OK);
+    assert(onehundo_emit_lifecycle_signal(a, ONEHUNDO_SIGNAL_CHEAT_TOGGLE + 1U, 0U) == ONEHUNDO_ERR_INVALID_ARGUMENT);
+    onehundo_shutdown(a);
+    onehundo_shutdown(b);
+}
+
 int main(void) {
     test_abi_guards();
+    test_generated_sessions_and_cheat_signal();
     test_plane_b_and_commit_before_ack();
     test_plane_a_concurrent_slot_handoff();
     printf("All C ABI, stub, and concurrent Plane A handoff tests PASSED.\n");

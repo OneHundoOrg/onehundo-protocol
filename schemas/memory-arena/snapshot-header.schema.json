@@ -57,7 +57,7 @@
     },
     "lifecycle_signal": {
       "type": "string",
-      "enum": ["NORMAL_FRAME", "SAVE_STATE_LOAD", "SOFT_RESET", "HARD_RESET", "FRAME_GAP"]
+      "enum": ["NORMAL_FRAME", "SAVE_STATE_LOAD", "SOFT_RESET", "HARD_RESET", "FRAME_GAP", "CHEAT_TOGGLE"]
     },
     "frame_gap_count": {
       "type": "integer",

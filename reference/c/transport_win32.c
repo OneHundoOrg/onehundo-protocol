@@ -14,11 +14,23 @@
 
 #include "onehundo_internal.h"
 #include "onehundo_json_fmt.h"
+#include "onehundo_uuid.h"
 
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* RtlGenRandom (advapi32 SystemFunction036): the OS CSPRNG, linked by default by MSVC and MinGW.
+ * Declared here as libsodium does, because <ntsecapi.h> clashes with WIN32_LEAN_AND_MEAN. */
+#define RtlGenRandom SystemFunction036
+#ifdef __cplusplus
+extern "C"
+#endif
+BOOLEAN NTAPI RtlGenRandom(PVOID RandomBuffer, ULONG RandomBufferLength);
+#ifdef _MSC_VER
+#pragma comment(lib, "advapi32.lib")
+#endif
 
 #define ONEHUNDO_WIN32_OFFLINE_RING_CAP      256U
 #define ONEHUNDO_WIN32_RECONNECT_INTERVAL_MS 500ULL
@@ -361,6 +373,27 @@ void onehundo_client_config_init(onehundo_client_config_t *config) {
     config->event_queue_capacity = ONEHUNDO_STUB_EVENT_CAP;
 }
 
+/* A fresh RFC 4122 UUID v4 for a session whose config gave none (see onehundo_uuid.h). */
+static void win32_generate_session_id(const onehundo_context_t *ctx, char out[OH_UUID_STR_LEN]) {
+    unsigned char bytes[16];
+    if (!RtlGenRandom(bytes, (ULONG)sizeof(bytes))) {
+        LARGE_INTEGER qpc;
+        FILETIME ft;
+        uint64_t wall;
+        qpc.QuadPart = 0;
+        (void)QueryPerformanceCounter(&qpc);
+        GetSystemTimeAsFileTime(&ft);
+        wall = ((uint64_t)ft.dwHighDateTime << 32) | (uint64_t)ft.dwLowDateTime;
+        oh_uuid_fallback_fill(
+            bytes,
+            wall,
+            (uint64_t)qpc.QuadPart,
+            ((uint64_t)GetCurrentProcessId() << 32) ^ (uint64_t)(uintptr_t)ctx
+        );
+    }
+    oh_uuid_v4_format(bytes, out);
+}
+
 int32_t onehundo_init(
     onehundo_context_t **out_ctx,
     const onehundo_client_config_t *config,
@@ -396,7 +429,7 @@ int32_t onehundo_init(
     if (config->session_id && config->session_id[0] != '\0') {
         win32_safe_strcpy(ctx->session_id, sizeof(ctx->session_id), config->session_id);
     } else {
-        win32_safe_strcpy(ctx->session_id, sizeof(ctx->session_id), "00000000-0000-4000-8000-000000000001");
+        win32_generate_session_id(ctx, ctx->session_id);
     }
 
     ctx->ingestion_plane = config->ingestion_plane;
@@ -685,13 +718,21 @@ int32_t onehundo_emit_lifecycle_signal(onehundo_context_t *ctx, uint32_t signal,
     if (!ctx) {
         return ONEHUNDO_ERR_INVALID_ARGUMENT;
     }
-    if (signal < ONEHUNDO_SIGNAL_NORMAL_FRAME || signal > ONEHUNDO_SIGNAL_FRAME_GAP) {
+    if (signal < ONEHUNDO_SIGNAL_NORMAL_FRAME || signal > ONEHUNDO_SIGNAL_CHEAT_TOGGLE) {
         return ONEHUNDO_ERR_INVALID_ARGUMENT;
     }
     if (signal == ONEHUNDO_SIGNAL_FRAME_GAP) {
         InterlockedAdd64((volatile LONG64 *)&ctx->frame_gaps_recorded, (LONG64)(frame_gap_count ? frame_gap_count : 1U));
     }
-    len = _snprintf(payload, sizeof(payload), "{\"signal\":%u,\"frame_gap_count\":%u}", (unsigned)signal, (unsigned)frame_gap_count);
+    /* CHEAT_TOGGLE also sets "cheat_toggle": daemons from before the signal existed act on it. */
+    len = _snprintf(
+        payload,
+        sizeof(payload),
+        "{\"signal\":%u,\"frame_gap_count\":%u%s}",
+        (unsigned)signal,
+        (unsigned)frame_gap_count,
+        (signal == ONEHUNDO_SIGNAL_CHEAT_TOGGLE) ? ",\"cheat_toggle\":true" : ""
+    );
     if (len < 0 || (size_t)len >= sizeof(payload)) {
         return ONEHUNDO_ERR_BUFFER_TOO_SMALL;
     }

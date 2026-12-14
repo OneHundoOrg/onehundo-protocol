@@ -13,7 +13,8 @@
         "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "pack_verification": "VERIFIED_TRUSTED_KEY",
         "pack_key_id": "onehundo-conformance-rfc8032-test1",
-        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
       },
       "session_fair_play_clean": true,
       "platform": {
@@ -24,6 +25,13 @@
       "expected": {
         "daemon": "TRUSTED",
         "platform": "TRUSTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -39,7 +47,8 @@
         "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "pack_verification": "VERIFIED_TRUSTED_KEY",
         "pack_key_id": "onehundo-conformance-rfc8032-test1",
-        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "MEMORY_ARENA"
       },
       "session_fair_play_clean": true,
       "platform": {
@@ -50,6 +59,13 @@
       "expected": {
         "daemon": "TRUSTED",
         "platform": "TRUSTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -65,7 +81,8 @@
         "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "pack_verification": "VERIFIED_UNKNOWN_KEY",
         "pack_key_id": "onehundo-conformance-rfc8032-test1",
-        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
       },
       "session_fair_play_clean": true,
       "platform": {
@@ -76,6 +93,13 @@
       "expected": {
         "daemon": "SELF_REPORTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -89,7 +113,8 @@
         "pack_id": "conformance.signed.sample",
         "pack_version": "1.0.0",
         "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "pack_verification": "UNSIGNED"
+        "pack_verification": "UNSIGNED",
+        "ingestion_plane": "SEMANTIC_EVENT"
       },
       "session_fair_play_clean": true,
       "platform": {
@@ -100,6 +125,13 @@
       "expected": {
         "daemon": "SELF_REPORTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -115,7 +147,8 @@
         "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "pack_verification": "INVALID_SIGNATURE",
         "pack_key_id": "onehundo-conformance-rfc8032-test1",
-        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
       },
       "session_fair_play_clean": true,
       "platform": {
@@ -126,6 +159,13 @@
       "expected": {
         "daemon": "SELF_REPORTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -135,7 +175,8 @@
       "evidence_class": "DIRECT_INTEGRATION_EVENT",
       "verification_state": "PENDING",
       "provenance": {
-        "source_kind": "LIVE_RUNTIME"
+        "source_kind": "LIVE_RUNTIME",
+        "ingestion_plane": "SEMANTIC_EVENT"
       },
       "session_fair_play_clean": true,
       "platform": {
@@ -146,7 +187,9 @@
       "expected": {
         "daemon": "SELF_REPORTED",
         "platform": "SELF_REPORTED"
-      }
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": null
     },
     {
       "name": "longshot_progress_sav_import",
@@ -172,6 +215,13 @@
       "expected": {
         "daemon": "SELF_REPORTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -198,6 +248,13 @@
       "expected": {
         "daemon": "SELF_REPORTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -218,7 +275,9 @@
       "expected": {
         "daemon": "SELF_REPORTED",
         "platform": "SELF_REPORTED"
-      }
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": null
     },
     {
       "name": "fair_play_violation",
@@ -233,7 +292,8 @@
         "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "pack_verification": "VERIFIED_TRUSTED_KEY",
         "pack_key_id": "onehundo-conformance-rfc8032-test1",
-        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "MEMORY_ARENA"
       },
       "session_fair_play_clean": false,
       "platform": {
@@ -244,6 +304,13 @@
       "expected": {
         "daemon": "SELF_REPORTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -259,7 +326,8 @@
         "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "pack_verification": "VERIFIED_TRUSTED_KEY",
         "pack_key_id": "onehundo-conformance-rfc8032-test1",
-        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
       },
       "session_fair_play_clean": true,
       "platform": {
@@ -270,6 +338,13 @@
       "expected": {
         "daemon": "SELF_REPORTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -285,7 +360,8 @@
         "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "pack_verification": "VERIFIED_TRUSTED_KEY",
         "pack_key_id": "onehundo-conformance-rfc8032-test1",
-        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
       },
       "session_fair_play_clean": true,
       "platform": {
@@ -296,6 +372,13 @@
       "expected": {
         "daemon": "SELF_REPORTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -311,7 +394,8 @@
         "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "pack_verification": "VERIFIED_TRUSTED_KEY",
         "pack_key_id": "onehundo-conformance-rfc8032-test1",
-        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
       },
       "session_fair_play_clean": true,
       "platform": {
@@ -322,6 +406,13 @@
       "expected": {
         "daemon": "TRUSTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -337,7 +428,8 @@
         "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "pack_verification": "VERIFIED_TRUSTED_KEY",
         "pack_key_id": "onehundo-conformance-rfc8032-test1",
-        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
       },
       "session_fair_play_clean": true,
       "platform": {
@@ -348,6 +440,13 @@
       "expected": {
         "daemon": "TRUSTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -363,7 +462,8 @@
         "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "pack_verification": "VERIFIED_TRUSTED_KEY",
         "pack_key_id": "onehundo-conformance-rfc8032-test1",
-        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
       },
       "session_fair_play_clean": true,
       "platform": {
@@ -374,6 +474,13 @@
       "expected": {
         "daemon": "TRUSTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -401,6 +508,13 @@
       "expected": {
         "daemon": "SELF_REPORTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
@@ -416,7 +530,8 @@
         "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "pack_verification": "VERIFIED_TRUSTED_KEY",
         "pack_key_id": "onehundo-conformance-rfc8032-test1",
-        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
       },
       "session_fair_play_clean": true,
       "platform": {
@@ -428,11 +543,251 @@
       "expected": {
         "daemon": "TRUSTED",
         "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
       }
     },
     {
       "name": "platform_never_upgrades",
       "note": "The platform never upgrades SELF_REPORTED (e.g. the daemon's keyring lacked the key).",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "DIRECT_INTEGRATION_EVENT",
+      "verification_state": "VERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "claimed": "SELF_REPORTED"
+      },
+      "expected": {
+        "daemon": "TRUSTED",
+        "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      }
+    },
+    {
+      "name": "plane_b_unlisted_producer",
+      "note": "ADR-005: the producer is not in the pack's profiles.semantic.producer_ids.",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "DIRECT_INTEGRATION_EVENT",
+      "verification_state": "VERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
+      },
+      "producer_id": "other_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "expected": {
+        "daemon": "SELF_REPORTED",
+        "platform": "SELF_REPORTED"
+      }
+    },
+    {
+      "name": "plane_b_semantic_disabled",
+      "note": "ADR-005: the pack lists the producer but profiles.semantic.enabled is false.",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "DIRECT_INTEGRATION_EVENT",
+      "verification_state": "VERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": false,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "expected": {
+        "daemon": "SELF_REPORTED",
+        "platform": "SELF_REPORTED"
+      }
+    },
+    {
+      "name": "plane_b_no_semantic_profile",
+      "note": "ADR-005: the pack has no profiles.semantic, so no producer may unlock through Plane B.",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "DIRECT_INTEGRATION_EVENT",
+      "verification_state": "VERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": null,
+      "expected": {
+        "daemon": "SELF_REPORTED",
+        "platform": "SELF_REPORTED"
+      }
+    },
+    {
+      "name": "plane_b_claims_runtime_observed_unlisted",
+      "note": "ADR-005: the plane decides, not the evidence_class the producer claims.",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "RUNTIME_OBSERVED",
+      "verification_state": "VERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
+      },
+      "producer_id": "other_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "expected": {
+        "daemon": "SELF_REPORTED",
+        "platform": "SELF_REPORTED"
+      }
+    },
+    {
+      "name": "plane_a_unlisted_producer_on_semantic_pack",
+      "note": "ADR-005: Plane A (MEMORY_ARENA) is unaffected by the semantic allowlist.",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "RUNTIME_OBSERVED",
+      "verification_state": "UNVERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "MEMORY_ARENA"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
+      },
+      "producer_id": "memory_bridge",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "expected": {
+        "daemon": "TRUSTED",
+        "platform": "TRUSTED"
+      }
+    },
+    {
+      "name": "older_daemon_no_plane_listed",
+      "note": "ADR-005: provenance without ingestion_plane (daemons before ADR-005) counts as SEMANTIC_EVENT; a listed producer stays TRUSTED.",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "DIRECT_INTEGRATION_EVENT",
+      "verification_state": "VERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "expected": {
+        "daemon": "TRUSTED",
+        "platform": "TRUSTED"
+      }
+    },
+    {
+      "name": "older_daemon_no_plane_unlisted",
+      "note": "ADR-005: an older daemon claims TRUSTED for an unlisted producer without ingestion_plane; the platform treats it as SEMANTIC_EVENT and downgrades.",
       "event_kind": "UNLOCK_REQUEST",
       "evidence_class": "DIRECT_INTEGRATION_EVENT",
       "verification_state": "VERIFIED",
@@ -450,12 +805,131 @@
         "acceptance_status": "ACCEPTED",
         "registered_pack_matches": true,
         "pack_verification": "VERIFIED_TRUSTED_KEY",
-        "claimed": "SELF_REPORTED"
+        "claimed": "TRUSTED"
+      },
+      "producer_id": "other_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "expected": {
+        "daemon": "SELF_REPORTED",
+        "platform": "SELF_REPORTED"
+      }
+    },
+    {
+      "name": "plane_b_after_cheat_toggle",
+      "note": "ONEHUNDO_SIGNAL_CHEAT_TOGGLE earlier in the session is a fair-play violation (cheat_toggle): later unlocks are SELF_REPORTED even from a listed producer on a trusted-key pack.",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "DIRECT_INTEGRATION_EVENT",
+      "verification_state": "VERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
+      },
+      "expected": {
+        "daemon": "SELF_REPORTED",
+        "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "session_lifecycle_signals": [
+        "CHEAT_TOGGLE"
+      ]
+    },
+    {
+      "name": "plane_b_after_save_state_load",
+      "note": "ONEHUNDO_SIGNAL_SAVE_STATE_LOAD earlier in the session is a fair-play violation (save_state_load).",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "DIRECT_INTEGRATION_EVENT",
+      "verification_state": "VERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
+      },
+      "expected": {
+        "daemon": "SELF_REPORTED",
+        "platform": "SELF_REPORTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "session_lifecycle_signals": [
+        "SAVE_STATE_LOAD"
+      ]
+    },
+    {
+      "name": "plane_b_after_soft_reset",
+      "note": "A soft or hard reset is not a fair-play violation.",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "DIRECT_INTEGRATION_EVENT",
+      "verification_state": "VERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "SEMANTIC_EVENT"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
       },
       "expected": {
         "daemon": "TRUSTED",
-        "platform": "SELF_REPORTED"
-      }
+        "platform": "TRUSTED"
+      },
+      "producer_id": "conformance_port",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "session_lifecycle_signals": [
+        "SOFT_RESET",
+        "HARD_RESET"
+      ]
     }
   ]
 }

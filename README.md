@@ -27,6 +27,17 @@ This repository is public under `MIT OR Apache-2.0`. Its [GitHub Discussions](ht
 
 ---
 
+## Integrate OneHundo (Adoption Kit)
+
+Self-serve guides for external developers. No account, server or network is needed to integrate or test.
+
+- **[Ports, Decomps & Recomps Guide](docs/integrations/ports-and-recomps.md):** a fail-open C99 quickstart ([`reference/examples/port_quickstart.c`](reference/examples/port_quickstart.c)), how Verified (`TRUSTED`) achievements work, pack authoring, and an isolated SPECTATOR smoke test against `onehundod --offline`.
+- **[Pack Submission & Signing](docs/integrations/pack-submission.md):** from an unsigned local pack to a reviewed pack signed by OneHundo and published.
+- **[Launcher Integration Guide](docs/integrations/launchers.md):** loopback API and `onehundo.sidecar.json` for launchers, frontends and build tools.
+- **[Integration Overview](docs/integrations/overview.md):** choosing a plane (emulators, recomps, ports, unmodified games).
+
+---
+
 ## The Three Ingestion Planes
 
 ```text
@@ -78,7 +89,7 @@ onehundo-protocol/
 │   ├── architecture/          # In-depth architectural write-ups
 │   ├── decisions/             # Architecture Decision Records (ADRs)
 │   ├── security/              # Threat models and sandboxing guidelines
-│   └── integrations/          # Runtime & launcher integration guides (Planes A, B, C; launchers.md)
+│   └── integrations/          # Adoption kit: overview, ports-and-recomps, pack-submission, launchers
 ├── instructions/              # Cross-repo contract instructions
 │   ├── client-and-ipc.md      # Daemon wire protocol & IPC specifications
 │   ├── packs-and-achievements.md # Pack archive structure & manifest schemas
@@ -94,7 +105,7 @@ onehundo-protocol/
 │   └── sync/                  # OpenAPI 3.1 cloud synchronization contract
 ├── reference/                 # Reference implementations and examples
 │   ├── c/                     # Reference transports (Stub, POSIX, Win32)
-│   └── examples/              # Integration examples (e.g. bbport)
+│   └── examples/              # Integration examples (port_quickstart.c + pack, bbport)
 ├── tools/
 │   └── onehundo-validate/     # Pack and fixture validation tool
 ├── conformance/

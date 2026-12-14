@@ -1,0 +1,57 @@
+{
+  "manifest_version": "0.1.0",
+  "pack_id": "example.port_quickstart.dev",
+  "pack_version": "0.1.0",
+  "canonical_game_id": "example.port_quickstart",
+  "title": "Port Quickstart Example",
+  "authors": ["OneHundo Protocol Contributors"],
+  "matchers": [
+    { "matcher_type": "executable", "algorithm": "exact", "value": "port_quickstart" },
+    { "matcher_type": "recomp_game_id", "algorithm": "exact", "value": "port_quickstart" }
+  ],
+  "profiles": {
+    "semantic": {
+      "enabled": true,
+      "producer_ids": ["port_quickstart_pc"],
+      "declared_stats": [
+        { "key": "coins", "value_type": "int64", "monotonic": false },
+        { "key": "enemies_defeated", "value_type": "int64", "monotonic": true }
+      ],
+      "rules_file": "achievements/default.json"
+    }
+  },
+  "achievements": [
+    {
+      "canonical_achievement_id": "first_steps",
+      "title": "First Steps",
+      "description": "Arrive in the town.",
+      "points": 5,
+      "supported_modes": ["STANDARD", "ENCORE"],
+      "minimum_trust_tier": "LOCAL"
+    },
+    {
+      "canonical_achievement_id": "pocket_money",
+      "title": "Pocket Money",
+      "description": "Hold 10 coins at once.",
+      "points": 10,
+      "supported_modes": ["STANDARD", "ENCORE"],
+      "minimum_trust_tier": "LOCAL"
+    },
+    {
+      "canonical_achievement_id": "monster_hunter",
+      "title": "Monster Hunter",
+      "description": "Defeat 3 enemies.",
+      "points": 10,
+      "supported_modes": ["STANDARD", "ENCORE"],
+      "minimum_trust_tier": "LOCAL"
+    },
+    {
+      "canonical_achievement_id": "boss_down",
+      "title": "Gatekeeper",
+      "description": "Defeat the gatekeeper.",
+      "points": 25,
+      "supported_modes": ["STANDARD", "ENCORE"],
+      "minimum_trust_tier": "LOCAL"
+    }
+  ]
+}

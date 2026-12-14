@@ -50,7 +50,7 @@ All control/event messages are framed with a standard 24-byte, 64-bit aligned bi
 | `0x0004` | `ARENA_ACK` | Daemon -> Runtime | Confirms shared memory mapping. |
 | `0x0010` | `EVENT_PUBLISH` | Runtime -> Daemon | Plane B: semantic event (`STAT_SET`, `STAT_INC`, `UNLOCK_REQUEST`). |
 | `0x0011` | `EVENT_ACK` | Daemon -> Runtime | Confirms durable disk commit of the event (Commit-Before-Ack). |
-| `0x0020` | `LIFECYCLE_SIGNAL` | Runtime -> Daemon | Frame tick, save state load, reset, or gap signal. |
+| `0x0020` | `LIFECYCLE_SIGNAL` | Runtime -> Daemon | Frame tick, save state load, reset, gap, or cheat toggle signal (§5). |
 | `0x00FF` | `GOODBYE` | Runtime <-> Daemon | Clean session termination. |
 
 ---
@@ -96,9 +96,28 @@ If no slots are in state `FREE` when the emulator advances a frame, the runtime 
 For semantic events:
 1. Game runtime emits `EVENT_PUBLISH` containing:
    - `producer_id` (UUID or unique string)
-   - `session_id` (UUID)
+   - `session_id` (UUID; a new one for every session. When `onehundo_client_config_t.session_id` is `NULL` or empty, the reference transports generate a lowercase RFC 4122 v4 UUID from the OS CSPRNG: `getrandom` / `/dev/urandom` on POSIX, `RtlGenRandom` on Windows; `reference/c/onehundo_uuid.h`. If the generator fails they mix the clock, process ID, context address and a per-process counter instead: still different per run, not cryptographically random; the stub transport always does this. Reusing a session ID across runs makes the daemon drop the new run's events as duplicates, because sequence numbers restart at 1.)
    - `sequence_number` (strictly monotonic integer starting at 1)
    - Idempotency key: `producer_id + session_id + sequence_number`
 2. Daemon receives event, validates schema, and writes it to the local SQLite WAL journal with an fsync flush.
 3. Daemon emits `EVENT_ACK` with `sequence_number`.
 4. If runtime loses connection before receiving `EVENT_ACK`, it retransmits upon reconnection using the same sequence number.
+
+---
+
+## 5. Lifecycle Signals & Fair Play
+
+`onehundo_emit_lifecycle_signal(ctx, signal, frame_gap_count)` sends `LIFECYCLE_SIGNAL` with a JSON payload `{"signal": <ONEHUNDO_SIGNAL_* value>, "frame_gap_count": <n>}`. Plane A runtimes may also set `lifecycle_signal` in a snapshot slot header.
+
+| Value | Signal | Meaning | Fair-play violation |
+| :--- | :--- | :--- | :--- |
+| 1 | `NORMAL_FRAME` | Normal frame step | no |
+| 2 | `SAVE_STATE_LOAD` | Save state, rewind or snapshot restored (not the game's own save system) | yes: `save_state_load` |
+| 3 | `SOFT_RESET` | Warm reset | no |
+| 4 | `HARD_RESET` | Power cycle | no |
+| 5 | `FRAME_GAP` | `frame_gap_count` frames skipped (no `FREE` slot) | yes once the session's gaps reach the daemon's limit: `excessive_frame_gap` |
+| 6 | `CHEAT_TOGGLE` | A cheat, debug menu or console, noclip, memory editor or similar was turned on | yes: `cheat_toggle` |
+
+The first fair-play violation is recorded on the session and makes every later unlock in it `SELF_REPORTED` (`server-and-ecosystem.md` §4.2 rule 4); a `VERIFIED_INTEGRATION` or `COMPETITIVE` session also drops to `LOCAL`. Progress is never deleted and the game is never stalled. Runtimes send `CHEAT_TOGGLE` once, when the first such tool is used.
+
+`CHEAT_TOGGLE` was added after `0.1.0` was frozen, additively. The reference transports send it as `{"signal":6,"frame_gap_count":0,"cheat_toggle":true}`: a daemon that does not know value 6 ignores the unknown `signal` but acts on `"cheat_toggle": true`, which daemons already accepted. A runtime built against an older reference transport gets `ONEHUNDO_ERR_INVALID_ARGUMENT` for value 6 and must treat it like any other failed call (fail open).

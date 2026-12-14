@@ -51,6 +51,8 @@ if(WIN32)
         PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/reference/c
     )
+    # RtlGenRandom (session UUIDs); advapi32 is a default library for MSVC and MinGW.
+    target_link_libraries(onehundo_win32 PUBLIC advapi32)
 endif()
 
 # Reference bbport semantic integration example
@@ -58,6 +60,17 @@ add_executable(bbport_semantic_example
     reference/examples/bbport_semantic_example.c
 )
 target_link_libraries(bbport_semantic_example PRIVATE onehundo_stub)
+
+# Port / decomp / recomp quickstart (docs/integrations/ports-and-recomps.md). On POSIX it links
+# the socket transport so it can talk to a running onehundod; elsewhere the headless stub.
+add_executable(port_quickstart
+    reference/examples/port_quickstart.c
+)
+if(UNIX)
+    target_link_libraries(port_quickstart PRIVATE onehundo_posix)
+else()
+    target_link_libraries(port_quickstart PRIVATE onehundo_stub)
+endif()
 
 if(ONEHUNDO_ENABLE_TESTS)
     enable_testing()

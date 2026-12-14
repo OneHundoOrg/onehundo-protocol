@@ -263,6 +263,14 @@ mod tests {
         assert!(err.contains("frame_gap_count"), "unexpected err: {}", err);
     }
 
+    #[test]
+    fn accepts_cheat_toggle_lifecycle_signal() {
+        let sparse = r#"{"schema_version":"0.1.0","canonical_game_id":"shared.emu.game","producer_id":"emu_a","session_id":"550e8400-e29b-41d4-a716-446655440002","slot_index":0,"slot_state":"READY","sequence_number":1,"timestamp_nanos":16666667,"lifecycle_signal":"CHEAT_TOGGLE","frame_gap_count":0,"payload_size_bytes":16,"progression_mode":"STANDARD","trust_tier":"LOCAL","evidence_class":"RUNTIME_OBSERVED","verification_state":"PENDING"}"#;
+        assert_eq!(validate_sparse_jsonl_str(sparse), Ok(1));
+        let unknown = sparse.replace("CHEAT_TOGGLE", "GOD_MODE");
+        assert!(validate_sparse_jsonl_str(&unknown).unwrap_err().contains("lifecycle_signal"));
+    }
+
     fn manifest_with(patch: &str, value: &str) -> String {
         VALID_MANIFEST.replacen(patch, value, 1)
     }
