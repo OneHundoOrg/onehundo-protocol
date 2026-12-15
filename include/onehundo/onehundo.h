@@ -410,6 +410,45 @@ int32_t onehundo_arena_publish_slot(
 );
 
 /**
+ * A guest memory range the daemon asks a bridge to publish (ADR-007). Filled by
+ * onehundo_arena_get_requested_regions from the daemon's HELLO_ACK.
+ */
+typedef struct onehundo_requested_region {
+    uint32_t struct_size;          /**< sizeof(struct onehundo_requested_region) */
+    uint32_t api_version;          /**< ONEHUNDO_API_VERSION */
+    uint32_t region_id;            /**< Region index the pack's rules use */
+    uint32_t reserved;             /**< Explicit padding for 64-bit alignment */
+    uint64_t guest_base_address;   /**< Guest address of the range's first byte */
+    uint64_t size_bytes;           /**< Range length in bytes */
+    uint64_t offset_in_payload;    /**< Where the range starts in every snapshot payload */
+} onehundo_requested_region_t;
+
+/**
+ * Read the guest memory ranges the daemon asked for (non-blocking; also reads pending acks).
+ *
+ * A shared-runtime bridge cannot know which memory a game's pack watches. When a Plane A
+ * session matches a pack with a memory profile, the daemon lists the pack's regions in
+ * HELLO_ACK; the bridge copies each range, in guest byte order, to its offset_in_payload in
+ * every snapshot slot. *out_count is 0 until HELLO_ACK arrives, and stays 0 when no pack
+ * matched (then publish nothing). Ranges are refreshed by each reconnect's HELLO_ACK.
+ *
+ * @param ctx Client context handle.
+ * @param out Array receiving up to `capacity` ranges (may be NULL when capacity is 0).
+ * @param entry_size sizeof(onehundo_requested_region_t).
+ * @param capacity Number of entries `out` can hold.
+ * @param out_count Receives the number of ranges the daemon asked for.
+ * @return ONEHUNDO_OK, or ONEHUNDO_ERR_BUFFER_TOO_SMALL when *out_count > capacity
+ *         (the first `capacity` entries are filled).
+ */
+int32_t onehundo_arena_get_requested_regions(
+    onehundo_context_t *ctx,
+    onehundo_requested_region_t *out,
+    size_t entry_size,
+    uint32_t capacity,
+    uint32_t *out_count
+);
+
+/**
  * Emit an explicit lifecycle signal (e.g. frame reset, save load, frame gap, or cheat toggle).
  *
  * @param ctx Client context handle.

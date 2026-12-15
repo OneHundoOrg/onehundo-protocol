@@ -494,3 +494,19 @@ int32_t onehundo_stub_consumer_release_slot(
     oh_atomic_u32_store_rel(&ctx->arena.slots[slot_index].header.slot_state, ONEHUNDO_SLOT_STATE_FREE);
     return ONEHUNDO_OK;
 }
+
+int32_t onehundo_arena_get_requested_regions(
+    onehundo_context_t *ctx,
+    onehundo_requested_region_t *out,
+    size_t entry_size,
+    uint32_t capacity,
+    uint32_t *out_count
+) {
+    /* The stub has no daemon, so nothing is ever requested. */
+    oh_requested_regions_t none;
+    if (!ctx || !out_count) {
+        return ONEHUNDO_ERR_INVALID_ARGUMENT;
+    }
+    none.count = 0U;
+    return oh_copy_requested_regions(&none, out, entry_size, capacity, out_count);
+}

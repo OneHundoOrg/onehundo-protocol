@@ -45,7 +45,7 @@ All control/event messages are framed with a standard 24-byte, 64-bit aligned bi
 | ID | Name | Direction | Description |
 | :--- | :--- | :--- | :--- |
 | `0x0001` | `HELLO` | Runtime -> Daemon | Handshake initiating session with client info, `ingestion_plane`, `progression_mode`, and `trust_tier`; optional `rom_hash` (hex digest of the game image). With `rom_hash`, `canonical_game_id` may be empty and the daemon resolves the pack by `rom_hash` alone (ADR-007). |
-| `0x0002` | `HELLO_ACK` | Daemon -> Runtime | Handshake acknowledgement with daemon session ID and capabilities. |
+| `0x0002` | `HELLO_ACK` | Daemon -> Runtime | Handshake acknowledgement with daemon session ID and capabilities. For a Plane A session whose pack has a memory profile: `memory_regions`, the guest ranges to publish and their offsets in each snapshot payload (ADR-007; read with `onehundo_arena_get_requested_regions`). |
 | `0x0003` | `ARENA_REGISTER` | Runtime -> Daemon | Plane A: registers memory regions and shared memory token. |
 | `0x0004` | `ARENA_ACK` | Daemon -> Runtime | Confirms shared memory mapping. |
 | `0x0010` | `EVENT_PUBLISH` | Runtime -> Daemon | Plane B: semantic event (`STAT_SET`, `STAT_INC`, `UNLOCK_REQUEST`). |

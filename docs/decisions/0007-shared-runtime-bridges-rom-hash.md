@@ -1,6 +1,6 @@
 # ADR-007: Shared-Runtime Bridges Identify the Game by ROM Hash
 
-- **Status:** Proposed (owner approved the plan 2026-12-15; the contract waits on the owner's acceptance)
+- **Status:** Accepted (2026-12-15, with the publish strategy: pack-named ranges, Decision 8)
 - **Date:** 2026-12-15
 - **Deciders:** OneHundo owner
 
@@ -20,15 +20,22 @@ The daemon already matches packs by `rom_hash` (second in precedence after `side
 6. Trust is unchanged (ADR-003, ADR-005). Plane A sessions need a `VERIFIED_TRUSTED_KEY` pack and no fair-play violation. A bridge reports a gameplay-altering runtime mod, input automation, or a cheat/debug feature with `ONEHUNDO_SIGNAL_CHEAT_TOGGLE`, and skipped snapshots with `ONEHUNDO_SIGNAL_FRAME_GAP`.
 7. Pack memory rules are original work: written from public sources (decompilation symbols) and checked against a running game. RetroAchievements trigger logic is not reused; its terms reserve it.
 
-## Open: how a bridge publishes memory (measurement gate)
+8. **A bridge publishes only the ranges the matched pack names.** When a Plane A session matches a pack with an enabled memory profile, the daemon:
+   * lays the pack's `profiles.memory.regions` out in order, back to back (`region_id` = index, offset = sum of the sizes before it, as the RetroArch path does);
+   * lists them in `HELLO_ACK` as `"memory_regions":[{"region_id","guest_base_address" (hex string),"size_bytes","offset_in_payload"}]`;
+   * does this only when there are at most 32 regions and their total fits one snapshot slot (64 KiB); otherwise it lists none and logs why.
 
-The reference arena ring has 4 slots of 64 KiB (`ONEHUNDO_RING_SLOT_CAPACITY`), and N64 RDRAM is 4–8 MiB, kept by recomps as host-order 32-bit words. There are three ways to publish:
+   The bridge reads them with `onehundo_arena_get_requested_regions` and, each frame, copies each range in guest byte order to its `offset_in_payload` in one slot. It registers one region (`region_id` 0, offset 0) only to map the arena. With no ranges listed (no pack, or HELLO_ACK not yet read), the bridge publishes nothing. Additive: `HELLO_ACK` and the SDK gain fields and a function; `0.1.0` stays.
 
-- the full region each frame, which needs a larger slot;
-- only the ranges a pack names, which needs the daemon to tell the bridge;
-- a lower rate.
+## Measurements behind Decision 8 (2026-12-15)
 
-Each changes cost, rule semantics (hit counts per frame), or the protocol. None is chosen here. A measurement-only bridge first records the per-frame copy/byte-swap cost (p50/p99/max), frame-time impact, and daemon read cost. The owner chooses from those numbers, and that choice becomes an amendment to this ADR.
+Raw costs on a Ryzen 5 3600 with cache pollution between measurements (local PoC, `OneHundo-poc/r5-measure`):
+
+* **Bridge:** copy + byte-swap per frame of 8 MiB: p50 1.45 ms, p99 2.09 ms. Of ~6 KiB in three ranges: 0.002 ms.
+* **Daemon:** `to_vec` of 8 MiB: 1.46 ms. Its bitwise CRC-32 of 8 MiB: 68.9 ms.
+* **Slots:** reference slots hold 64 KiB.
+
+A full region per frame would need an ABI change plus a faster or skipped CRC. Ranges cost microseconds on both sides and fit today's slots. A lower publish rate was not chosen: it fixes neither the slot size nor per-frame hit-count semantics. In-game frame-time impact is to be measured once a bridge and the owner's own game image are ready.
 
 ## Consequences
 

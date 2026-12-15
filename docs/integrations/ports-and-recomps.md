@@ -382,16 +382,21 @@ If your recomp keeps a guest-coherent memory image, Plane A lets a pack watch me
 
 ### 4.1 Runtime bridges: one integration for every game on a runtime
 
-A shared runtime (an N64 or Xbox 360 recompilation runtime) can carry one bridge for all of its games ([ADR-007](../decisions/0007-shared-runtime-bridges-rom-hash.md), proposed). The bridge does not know which game it runs, so it names the game by its image:
+A shared runtime (an N64 or Xbox 360 recompilation runtime) can carry one bridge for all of its games ([ADR-007](../decisions/0007-shared-runtime-bridges-rom-hash.md)). The bridge does not know which game it runs or what memory its pack watches, so:
 
-```c
-cfg.canonical_game_id = NULL;             /* the pack is found by the ROM hash */
-cfg.rom_hash          = rom_sha256_hex;   /* lowercase SHA-256 of the game image the runtime verified */
-cfg.producer_id       = "n64modernruntime";
-cfg.ingestion_plane   = ONEHUNDO_PLANE_MEMORY_ARENA;
-```
+1. **Name the game by its image.**
 
-A pack for that game lists a `rom_hash` matcher with the same digest; with no such pack the session matches nothing and records nothing. Never match on the runtime's name. Report runtime mods that change gameplay, input automation and cheat or debug features with `ONEHUNDO_SIGNAL_CHEAT_TOGGLE` (§2.3). How a bridge publishes a large guest memory (whole region per frame, pack-named ranges only, or a lower rate) is still open, pending measurements (ADR-007).
+   ```c
+   cfg.canonical_game_id = NULL;             /* the pack is found by the ROM hash */
+   cfg.rom_hash          = rom_sha256_hex;   /* lowercase SHA-256 of the game image the runtime verified */
+   cfg.producer_id       = "n64modernruntime";
+   cfg.ingestion_plane   = ONEHUNDO_PLANE_MEMORY_ARENA;
+   ```
+
+2. **Ask which memory to publish.** Call `onehundo_arena_get_requested_regions` from your frame loop (it also reads the daemon's acks). It returns 0 ranges until the daemon's `HELLO_ACK` arrives, and stays at 0 when no pack has that hash; publish nothing then. Register one region (`region_id` 0, offset 0) so the daemon maps the arena.
+3. **Each frame, copy only those ranges.** Copy each range, in the guest's byte order (byte-swap if your runtime stores memory host-endian), to its `offset_in_payload` in one slot. Then publish. A few KiB a frame costs microseconds; whole-memory snapshots do not fit a slot.
+
+Never match on the runtime's name. Report runtime mods that change gameplay, input automation, and cheat or debug features with `ONEHUNDO_SIGNAL_CHEAT_TOGGLE` (§2.3). Report frames you could not publish with `ONEHUNDO_SIGNAL_FRAME_GAP`.
 
 ---
 

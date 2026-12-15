@@ -124,6 +124,21 @@ static void test_config_v0_size_and_rom_hash(void) {
     cfg.producer_id = NULL;
     assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_ERR_INVALID_ARGUMENT);
     assert(ctx == NULL);
+
+    /* The stub has no daemon: nothing requested; size and argument guards hold. */
+    {
+        onehundo_requested_region_t regions[2];
+        uint32_t count = 99U;
+        cfg.producer_id = "n64_runtime";
+        assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_OK);
+        assert(onehundo_arena_get_requested_regions(ctx, regions, sizeof(regions[0]), 2U, &count) == ONEHUNDO_OK);
+        assert(count == 0U);
+        assert(onehundo_arena_get_requested_regions(ctx, regions, sizeof(regions[0]) - 1U, 2U, &count) == ONEHUNDO_ERR_SIZE_MISMATCH);
+        assert(onehundo_arena_get_requested_regions(ctx, NULL, sizeof(regions[0]), 2U, &count) == ONEHUNDO_ERR_INVALID_ARGUMENT);
+        assert(onehundo_arena_get_requested_regions(ctx, regions, sizeof(regions[0]), 2U, NULL) == ONEHUNDO_ERR_INVALID_ARGUMENT);
+        onehundo_shutdown(ctx);
+        ctx = NULL;
+    }
 }
 
 static void test_plane_b_and_commit_before_ack(void) {
