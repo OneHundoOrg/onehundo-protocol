@@ -350,9 +350,16 @@ static void test_xdg_runtime_socket_discovery(void) {
     }
 }
 
-/* One session against a fresh mock daemon: init with `session_id` (NULL = generated), send one
- * event and, when `signal` is non-zero, one lifecycle signal, then shut down. */
-static void run_mock_session(const char *session_id, uint32_t signal, mock_daemon_args_t *out) {
+/* One session against a fresh mock daemon: init with `session_id` (NULL = generated), `game_id`
+ * and `rom_hash` (either may be NULL), send one event and, when `signal` is non-zero, one
+ * lifecycle signal, then shut down. */
+static void run_mock_session_as(
+    const char *game_id,
+    const char *rom_hash,
+    const char *session_id,
+    uint32_t signal,
+    mock_daemon_args_t *out
+) {
     char sock_path[108];
     int listen_fd;
     struct sockaddr_un addr;
@@ -377,7 +384,8 @@ static void run_mock_session(const char *session_id, uint32_t signal, mock_daemo
     assert(pthread_create(&daemon_tid, NULL, mock_daemon_thread, out) == 0);
 
     onehundo_client_config_init(&cfg);
-    cfg.canonical_game_id = "example.port_quickstart";
+    cfg.canonical_game_id = game_id;
+    cfg.rom_hash = rom_hash;
     cfg.producer_id = "port_quickstart_pc";
     cfg.session_id = session_id;
     cfg.ipc_endpoint_path = sock_path;
@@ -404,6 +412,10 @@ static void run_mock_session(const char *session_id, uint32_t signal, mock_daemo
     close(listen_fd);
     unlink(sock_path);
     assert(out->hello_received == 1U);
+}
+
+static void run_mock_session(const char *session_id, uint32_t signal, mock_daemon_args_t *out) {
+    run_mock_session_as("example.port_quickstart", NULL, session_id, signal, out);
 }
 
 /* Copies the "session_id" value of a JSON payload into out[37]; false if absent or not 36 chars. */
@@ -465,6 +477,24 @@ static void test_null_session_id_generates_fresh_uuid_v4(void) {
     /* An explicit session ID is used as given. */
     run_mock_session("550e8400-e29b-41d4-a716-446655440000", 0U, &explicit_id);
     assert(strstr(explicit_id.last_hello_payload, "\"session_id\":\"550e8400-e29b-41d4-a716-446655440000\"") != NULL);
+}
+
+/* ADR-007: a shared-runtime bridge names the game by ROM hash and may leave canonical_game_id
+ * NULL; HELLO then carries "rom_hash" and an empty game ID. Without rom_hash, HELLO is unchanged. */
+static void test_rom_hash_in_hello(void) {
+    mock_daemon_args_t d;
+    const char *sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    run_mock_session_as(NULL, sha, NULL, 0U, &d);
+    assert(strstr(d.last_hello_payload, "\"canonical_game_id\":\"\"") != NULL);
+    assert(strstr(d.last_hello_payload, "\"rom_hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}") != NULL);
+
+    run_mock_session_as("example.port_quickstart", sha, NULL, 0U, &d);
+    assert(strstr(d.last_hello_payload, "\"canonical_game_id\":\"example.port_quickstart\"") != NULL);
+    assert(strstr(d.last_hello_payload, "\"rom_hash\":") != NULL);
+
+    run_mock_session(NULL, 0U, &d);
+    assert(strstr(d.last_hello_payload, "rom_hash") == NULL);
 }
 
 static void test_cheat_toggle_lifecycle_signal(void) {
@@ -580,6 +610,7 @@ int main(void) {
     test_json_escaping_prevents_injection();
     test_late_daemon_connect_and_reconnect();
     test_null_session_id_generates_fresh_uuid_v4();
+    test_rom_hash_in_hello();
     test_cheat_toggle_lifecycle_signal();
     printf("POSIX IPC & shm_open test PASSED.\n");
     return 0;

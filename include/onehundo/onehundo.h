@@ -244,7 +244,13 @@ typedef struct onehundo_client_config {
     uint32_t event_queue_capacity; /**< Maximum pending event ring size */
     void *transport_user_data;     /**< User pointer for custom transports */
     const char *ipc_endpoint_path; /**< Custom socket / pipe path or NULL */
+    /* Added after the first 0.1.0 config (additive, ADR-007). A caller built against the earlier
+     * header passes ONEHUNDO_CLIENT_CONFIG_SIZE_V0 as its size; the fields below then read as NULL. */
+    const char *rom_hash;          /**< Hex digest of the loaded game image (lowercase SHA-256 recommended) or NULL; when set, canonical_game_id may be NULL (shared-runtime bridges, ADR-007) */
 } onehundo_client_config_t;
+
+/** Size of onehundo_client_config_t before rom_hash was added; onehundo_init accepts it too. */
+#define ONEHUNDO_CLIENT_CONFIG_SIZE_V0 offsetof(onehundo_client_config_t, rom_hash)
 
 /**
  * Runtime telemetry and diagnostics.

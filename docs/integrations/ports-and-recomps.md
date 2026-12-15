@@ -380,6 +380,19 @@ Without a pack, a `LOCAL` session's `UNLOCK_REQUEST` still records its key as a 
 
 If your recomp keeps a guest-coherent memory image, Plane A lets a pack watch memory instead of instrumenting game code: set `ingestion_plane = ONEHUNDO_PLANE_MEMORY_ARENA`, register regions with `onehundo_arena_register_region`, and each frame `onehundo_arena_acquire_slot` → copy → `onehundo_arena_publish_slot` (`FREE → WRITING → READY → READING → FREE`). When no slot is free, report the skipped frames with `ONEHUNDO_SIGNAL_FRAME_GAP`; silent drops are not allowed. The pack's `profiles.memory` names the regions and a `rules_file` with `memory_rules`. Details: [`instructions/client-and-ipc.md`](../../instructions/client-and-ipc.md) §3 and the [overview](overview.md).
 
+### 4.1 Runtime bridges: one integration for every game on a runtime
+
+A shared runtime (an N64 or Xbox 360 recompilation runtime) can carry one bridge for all of its games ([ADR-007](../decisions/0007-shared-runtime-bridges-rom-hash.md), proposed). The bridge does not know which game it runs, so it names the game by its image:
+
+```c
+cfg.canonical_game_id = NULL;             /* the pack is found by the ROM hash */
+cfg.rom_hash          = rom_sha256_hex;   /* lowercase SHA-256 of the game image the runtime verified */
+cfg.producer_id       = "n64modernruntime";
+cfg.ingestion_plane   = ONEHUNDO_PLANE_MEMORY_ARENA;
+```
+
+A pack for that game lists a `rom_hash` matcher with the same digest; with no such pack the session matches nothing and records nothing. Never match on the runtime's name. Report runtime mods that change gameplay, input automation and cheat or debug features with `ONEHUNDO_SIGNAL_CHEAT_TOGGLE` (§2.3). How a bridge publishes a large guest memory (whole region per frame, pack-named ranges only, or a lower rate) is still open, pending measurements (ADR-007).
+
 ---
 
 ## Next

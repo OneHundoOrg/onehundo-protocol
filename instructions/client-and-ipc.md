@@ -44,7 +44,7 @@ All control/event messages are framed with a standard 24-byte, 64-bit aligned bi
 
 | ID | Name | Direction | Description |
 | :--- | :--- | :--- | :--- |
-| `0x0001` | `HELLO` | Runtime -> Daemon | Handshake initiating session with client info, `ingestion_plane`, `progression_mode`, and `trust_tier`. |
+| `0x0001` | `HELLO` | Runtime -> Daemon | Handshake initiating session with client info, `ingestion_plane`, `progression_mode`, and `trust_tier`; optional `rom_hash` (hex digest of the game image). With `rom_hash`, `canonical_game_id` may be empty and the daemon resolves the pack by `rom_hash` alone (ADR-007). |
 | `0x0002` | `HELLO_ACK` | Daemon -> Runtime | Handshake acknowledgement with daemon session ID and capabilities. |
 | `0x0003` | `ARENA_REGISTER` | Runtime -> Daemon | Plane A: registers memory regions and shared memory token. |
 | `0x0004` | `ARENA_ACK` | Daemon -> Runtime | Confirms shared memory mapping. |

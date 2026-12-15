@@ -78,6 +78,54 @@ static void test_abi_guards(void) {
     onehundo_shutdown(ctx);
 }
 
+/* ADR-007: the pre-rom_hash config size is still accepted, and rom_hash replaces a game ID. */
+static void test_config_v0_size_and_rom_hash(void) {
+    onehundo_client_config_t cfg;
+    onehundo_context_t *ctx = NULL;
+
+    assert(ONEHUNDO_CLIENT_CONFIG_SIZE_V0 < sizeof(cfg));
+
+    /* A caller built against the earlier header: its struct_size and size are the V0 size. */
+    onehundo_client_config_init(&cfg);
+    cfg.struct_size = (uint32_t)ONEHUNDO_CLIENT_CONFIG_SIZE_V0;
+    cfg.canonical_game_id = "sony.bloodborne";
+    cfg.producer_id = "bbport_test";
+    assert(onehundo_init(&ctx, &cfg, ONEHUNDO_CLIENT_CONFIG_SIZE_V0) == ONEHUNDO_OK);
+    onehundo_shutdown(ctx);
+    ctx = NULL;
+    /* struct_size and size must agree. */
+    assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_ERR_SIZE_MISMATCH);
+
+    /* Neither a game ID nor a ROM hash: refused. */
+    onehundo_client_config_init(&cfg);
+    cfg.producer_id = "n64_runtime";
+    assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_ERR_INVALID_ARGUMENT);
+    cfg.canonical_game_id = "";
+    assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_ERR_INVALID_ARGUMENT);
+
+    /* A ROM hash alone is enough. */
+    cfg.canonical_game_id = NULL;
+    cfg.rom_hash = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef";
+    assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_OK);
+    onehundo_shutdown(ctx);
+    ctx = NULL;
+
+    /* Not hex, too short, too long: refused. */
+    cfg.rom_hash = "0123456789abcdeg";
+    assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_ERR_INVALID_ARGUMENT);
+    cfg.rom_hash = "0123456789abcde";
+    assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_ERR_INVALID_ARGUMENT);
+    cfg.rom_hash =
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0";
+    assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_ERR_INVALID_ARGUMENT);
+    /* producer_id stays required. */
+    cfg.rom_hash = "0123456789abcdef";
+    cfg.producer_id = NULL;
+    assert(onehundo_init(&ctx, &cfg, sizeof(cfg)) == ONEHUNDO_ERR_INVALID_ARGUMENT);
+    assert(ctx == NULL);
+}
+
 static void test_plane_b_and_commit_before_ack(void) {
     onehundo_client_config_t cfg;
     onehundo_context_t *ctx = NULL;
@@ -244,6 +292,7 @@ static void test_generated_sessions_and_cheat_signal(void) {
 }
 
 int main(void) {
+    test_config_v0_size_and_rom_hash();
     test_abi_guards();
     test_generated_sessions_and_cheat_signal();
     test_plane_b_and_commit_before_ack();

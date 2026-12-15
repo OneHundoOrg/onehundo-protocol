@@ -89,6 +89,67 @@ static inline uint64_t oh_atomic_u64_fetch_add(volatile uint64_t *ptr, uint64_t 
 #endif
 
 /* ========================================================================= */
+/* Client Config Check (shared by every reference transport)                 */
+/* ========================================================================= */
+
+#define ONEHUNDO_ROM_HASH_MIN_LEN 16U  /* xxhash64 */
+#define ONEHUNDO_ROM_HASH_MAX_LEN 128U /* SHA-512 */
+
+/*
+ * Checks a config passed to onehundo_init. Accepts the full size and the pre-rom_hash size
+ * (ONEHUNDO_CLIENT_CONFIG_SIZE_V0, whose rom_hash reads as NULL). rom_hash, when set, is 16-128
+ * hex digits; with it, canonical_game_id may be NULL or empty (ADR-007). producer_id is always
+ * required. On success *out_rom_hash is the hash or NULL.
+ */
+#if defined(_MSC_VER)
+static __inline
+#else
+static inline
+#endif
+int32_t oh_check_client_config(
+    const onehundo_client_config_t *config,
+    size_t config_size,
+    const char **out_rom_hash
+) {
+    const char *rom_hash = NULL;
+    size_t n = 0U;
+
+    *out_rom_hash = NULL;
+    if (config_size != sizeof(onehundo_client_config_t) &&
+        config_size != ONEHUNDO_CLIENT_CONFIG_SIZE_V0) {
+        return ONEHUNDO_ERR_SIZE_MISMATCH;
+    }
+    if ((size_t)config->struct_size != config_size) {
+        return ONEHUNDO_ERR_SIZE_MISMATCH;
+    }
+    if ((config->api_version >> 16) != ONEHUNDO_API_VERSION_MAJOR) {
+        return ONEHUNDO_ERR_UNSUPPORTED_VERSION;
+    }
+    if (config_size == sizeof(onehundo_client_config_t) &&
+        config->rom_hash && config->rom_hash[0] != '\0') {
+        rom_hash = config->rom_hash;
+        for (n = 0U; rom_hash[n] != '\0'; n++) {
+            char c = rom_hash[n];
+            if (n >= ONEHUNDO_ROM_HASH_MAX_LEN ||
+                !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
+                return ONEHUNDO_ERR_INVALID_ARGUMENT;
+            }
+        }
+        if (n < ONEHUNDO_ROM_HASH_MIN_LEN) {
+            return ONEHUNDO_ERR_INVALID_ARGUMENT;
+        }
+    }
+    if (!config->producer_id || config->producer_id[0] == '\0') {
+        return ONEHUNDO_ERR_INVALID_ARGUMENT;
+    }
+    if (!rom_hash && (!config->canonical_game_id || config->canonical_game_id[0] == '\0')) {
+        return ONEHUNDO_ERR_INVALID_ARGUMENT;
+    }
+    *out_rom_hash = rom_hash;
+    return ONEHUNDO_OK;
+}
+
+/* ========================================================================= */
 /* Arena Ring Configuration                                                  */
 /* ========================================================================= */
 
