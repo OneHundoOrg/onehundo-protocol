@@ -19,7 +19,6 @@ The daemon already matches packs by `rom_hash` (second in precedence after `side
 5. The daemon resolves such a session by `rom_hash` alone. No pack for that hash means "no pack matched". The runtime's name never selects a pack; it belongs in `producer_id` and provenance (root `AGENTS.md` §4.6).
 6. Trust is unchanged (ADR-003, ADR-005). Plane A sessions need a `VERIFIED_TRUSTED_KEY` pack and no fair-play violation. A bridge reports a gameplay-altering runtime mod, input automation, or a cheat/debug feature with `ONEHUNDO_SIGNAL_CHEAT_TOGGLE`, and skipped snapshots with `ONEHUNDO_SIGNAL_FRAME_GAP`.
 7. Pack memory rules are original work: written from public sources (decompilation symbols) and checked against a running game. RetroAchievements trigger logic is not reused; its terms reserve it.
-
 8. **A bridge publishes only the ranges the matched pack names.** When a Plane A session matches a pack with an enabled memory profile, the daemon:
    * lays the pack's `profiles.memory.regions` out in order, back to back (`region_id` = index, offset = sum of the sizes before it, as the RetroArch path does);
    * lists them in `HELLO_ACK` as `"memory_regions":[{"region_id","guest_base_address" (hex string),"size_bytes","offset_in_payload"}]`;
