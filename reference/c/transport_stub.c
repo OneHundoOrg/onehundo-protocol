@@ -17,6 +17,7 @@
 
 struct onehundo_context {
     char canonical_game_id[128];
+    char rom_hash[ONEHUNDO_ROM_HASH_MAX_LEN + 1U];
     char producer_id[128];
     char session_id[64];
     uint32_t ingestion_plane;
@@ -86,21 +87,16 @@ int32_t onehundo_init(
     size_t config_size
 ) {
     onehundo_context_t *ctx;
+    const char *rom_hash = NULL;
+    int32_t rc;
     uint32_t i;
 
     if (!out_ctx || !config) {
         return ONEHUNDO_ERR_INVALID_ARGUMENT;
     }
-    if (config_size != sizeof(onehundo_client_config_t) ||
-        config->struct_size != sizeof(onehundo_client_config_t)) {
-        return ONEHUNDO_ERR_SIZE_MISMATCH;
-    }
-    if ((config->api_version >> 16) != ONEHUNDO_API_VERSION_MAJOR) {
-        return ONEHUNDO_ERR_UNSUPPORTED_VERSION;
-    }
-    if (!config->canonical_game_id || config->canonical_game_id[0] == '\0' ||
-        !config->producer_id || config->producer_id[0] == '\0') {
-        return ONEHUNDO_ERR_INVALID_ARGUMENT;
+    rc = oh_check_client_config(config, config_size, &rom_hash);
+    if (rc != ONEHUNDO_OK) {
+        return rc;
     }
 
     ctx = (onehundo_context_t *)calloc(1, sizeof(onehundo_context_t));
@@ -110,6 +106,7 @@ int32_t onehundo_init(
 
     oh_safe_strcpy(ctx->canonical_game_id, sizeof(ctx->canonical_game_id), config->canonical_game_id);
     oh_safe_strcpy(ctx->producer_id, sizeof(ctx->producer_id), config->producer_id);
+    oh_safe_strcpy(ctx->rom_hash, sizeof(ctx->rom_hash), rom_hash);
     if (config->session_id && config->session_id[0] != '\0') {
         oh_safe_strcpy(ctx->session_id, sizeof(ctx->session_id), config->session_id);
     } else {
@@ -496,4 +493,20 @@ int32_t onehundo_stub_consumer_release_slot(
     }
     oh_atomic_u32_store_rel(&ctx->arena.slots[slot_index].header.slot_state, ONEHUNDO_SLOT_STATE_FREE);
     return ONEHUNDO_OK;
+}
+
+int32_t onehundo_arena_get_requested_regions(
+    onehundo_context_t *ctx,
+    onehundo_requested_region_t *out,
+    size_t entry_size,
+    uint32_t capacity,
+    uint32_t *out_count
+) {
+    /* The stub has no daemon, so nothing is ever requested. */
+    oh_requested_regions_t none;
+    if (!ctx || !out_count) {
+        return ONEHUNDO_ERR_INVALID_ARGUMENT;
+    }
+    none.count = 0U;
+    return oh_copy_requested_regions(&none, out, entry_size, capacity, out_count);
 }

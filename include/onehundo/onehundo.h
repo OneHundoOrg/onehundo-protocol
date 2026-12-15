@@ -244,7 +244,13 @@ typedef struct onehundo_client_config {
     uint32_t event_queue_capacity; /**< Maximum pending event ring size */
     void *transport_user_data;     /**< User pointer for custom transports */
     const char *ipc_endpoint_path; /**< Custom socket / pipe path or NULL */
+    /* Added after the first 0.1.0 config (additive, ADR-007). A caller built against the earlier
+     * header passes ONEHUNDO_CLIENT_CONFIG_SIZE_V0 as its size; the fields below then read as NULL. */
+    const char *rom_hash;          /**< Hex digest of the loaded game image (lowercase SHA-256 recommended) or NULL; when set, canonical_game_id may be NULL (shared-runtime bridges, ADR-007) */
 } onehundo_client_config_t;
+
+/** Size of onehundo_client_config_t before rom_hash was added; onehundo_init accepts it too. */
+#define ONEHUNDO_CLIENT_CONFIG_SIZE_V0 offsetof(onehundo_client_config_t, rom_hash)
 
 /**
  * Runtime telemetry and diagnostics.
@@ -401,6 +407,45 @@ int32_t onehundo_arena_publish_slot(
     onehundo_context_t *ctx,
     uint32_t slot_index,
     const onehundo_snapshot_slot_header_t *header
+);
+
+/**
+ * A guest memory range the daemon asks a bridge to publish (ADR-007). Filled by
+ * onehundo_arena_get_requested_regions from the daemon's HELLO_ACK.
+ */
+typedef struct onehundo_requested_region {
+    uint32_t struct_size;          /**< sizeof(struct onehundo_requested_region) */
+    uint32_t api_version;          /**< ONEHUNDO_API_VERSION */
+    uint32_t region_id;            /**< Region index the pack's rules use */
+    uint32_t reserved;             /**< Explicit padding for 64-bit alignment */
+    uint64_t guest_base_address;   /**< Guest address of the range's first byte */
+    uint64_t size_bytes;           /**< Range length in bytes */
+    uint64_t offset_in_payload;    /**< Where the range starts in every snapshot payload */
+} onehundo_requested_region_t;
+
+/**
+ * Read the guest memory ranges the daemon asked for (non-blocking; also reads pending acks).
+ *
+ * A shared-runtime bridge cannot know which memory a game's pack watches. When a Plane A
+ * session matches a pack with a memory profile, the daemon lists the pack's regions in
+ * HELLO_ACK; the bridge copies each range, in guest byte order, to its offset_in_payload in
+ * every snapshot slot. *out_count is 0 until HELLO_ACK arrives, and stays 0 when no pack
+ * matched (then publish nothing). Ranges are refreshed by each reconnect's HELLO_ACK.
+ *
+ * @param ctx Client context handle.
+ * @param out Array receiving up to `capacity` ranges (may be NULL when capacity is 0).
+ * @param entry_size sizeof(onehundo_requested_region_t).
+ * @param capacity Number of entries `out` can hold.
+ * @param out_count Receives the number of ranges the daemon asked for.
+ * @return ONEHUNDO_OK, or ONEHUNDO_ERR_BUFFER_TOO_SMALL when *out_count > capacity
+ *         (the first `capacity` entries are filled).
+ */
+int32_t onehundo_arena_get_requested_regions(
+    onehundo_context_t *ctx,
+    onehundo_requested_region_t *out,
+    size_t entry_size,
+    uint32_t capacity,
+    uint32_t *out_count
 );
 
 /**

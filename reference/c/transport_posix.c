@@ -43,6 +43,8 @@ typedef struct onehundo_queued_frame {
 
 struct onehundo_context {
     char canonical_game_id[128];
+    oh_requested_regions_t requested_regions;
+    char rom_hash[ONEHUNDO_ROM_HASH_MAX_LEN + 1U];
     char producer_id[128];
     char session_id[64];
     char configured_socket_path[108];
@@ -404,13 +406,17 @@ static bool posix_try_connect_and_hello(onehundo_context_t *ctx, bool force) {
         hello_len = snprintf(
             hello_json,
             sizeof(hello_json),
-            "{\"canonical_game_id\":\"%s\",\"producer_id\":\"%s\",\"session_id\":\"%s\",\"plane\":%u,\"progression_mode\":%u,\"trust_tier\":%u}",
+            "{\"canonical_game_id\":\"%s\",\"producer_id\":\"%s\",\"session_id\":\"%s\",\"plane\":%u,\"progression_mode\":%u,\"trust_tier\":%u%s%s%s}",
             esc_game,
             esc_prod,
             esc_sess,
             (unsigned)ctx->ingestion_plane,
             (unsigned)ctx->progression_mode,
-            (unsigned)ctx->trust_tier
+            (unsigned)ctx->trust_tier,
+            /* rom_hash is checked hex at init, so it needs no escaping (ADR-007) */
+            (ctx->rom_hash[0] != '\0') ? ",\"rom_hash\":\"" : "",
+            ctx->rom_hash,
+            (ctx->rom_hash[0] != '\0') ? "\"" : ""
         );
         if (hello_len > 0 && (size_t)hello_len < sizeof(hello_json)) {
             (void)posix_send_frame(ctx, ONEHUNDO_MSG_HELLO, 0U, hello_json, (uint32_t)hello_len);
@@ -485,6 +491,13 @@ static void posix_poll_acks(onehundo_context_t *ctx) {
             if (hdr.msg_type == ONEHUNDO_MSG_EVENT_ACK) {
                 oh_atomic_u64_fetch_add(&ctx->events_acked, 1U);
             }
+            if (hdr.msg_type == ONEHUNDO_MSG_HELLO_ACK) {
+                /* ADR-007: the ranges the daemon wants published for this session */
+                char ack_json[4097];
+                memcpy(ack_json, ctx->rx_buf + sizeof(hdr), (size_t)hdr.payload_length);
+                ack_json[hdr.payload_length] = '\0';
+                oh_parse_requested_regions(ack_json, &ctx->requested_regions);
+            }
             if (ctx->rx_len > frame_len) {
                 memmove(ctx->rx_buf, ctx->rx_buf + frame_len, ctx->rx_len - frame_len);
             }
@@ -516,21 +529,16 @@ int32_t onehundo_init(
     size_t config_size
 ) {
     onehundo_context_t *ctx;
+    const char *rom_hash = NULL;
+    int32_t rc;
     uint32_t i;
 
     if (!out_ctx || !config) {
         return ONEHUNDO_ERR_INVALID_ARGUMENT;
     }
-    if (config_size != sizeof(onehundo_client_config_t) ||
-        config->struct_size != sizeof(onehundo_client_config_t)) {
-        return ONEHUNDO_ERR_SIZE_MISMATCH;
-    }
-    if ((config->api_version >> 16) != ONEHUNDO_API_VERSION_MAJOR) {
-        return ONEHUNDO_ERR_UNSUPPORTED_VERSION;
-    }
-    if (!config->canonical_game_id || config->canonical_game_id[0] == '\0' ||
-        !config->producer_id || config->producer_id[0] == '\0') {
-        return ONEHUNDO_ERR_INVALID_ARGUMENT;
+    rc = oh_check_client_config(config, config_size, &rom_hash);
+    if (rc != ONEHUNDO_OK) {
+        return rc;
     }
 
     ctx = (onehundo_context_t *)calloc(1, sizeof(onehundo_context_t));
@@ -542,6 +550,7 @@ int32_t onehundo_init(
     ctx->shm_fd = -1;
     posix_safe_strcpy(ctx->canonical_game_id, sizeof(ctx->canonical_game_id), config->canonical_game_id);
     posix_safe_strcpy(ctx->producer_id, sizeof(ctx->producer_id), config->producer_id);
+    posix_safe_strcpy(ctx->rom_hash, sizeof(ctx->rom_hash), rom_hash);
     if (config->session_id && config->session_id[0] != '\0') {
         posix_safe_strcpy(ctx->session_id, sizeof(ctx->session_id), config->session_id);
     } else {
@@ -929,4 +938,18 @@ const char *onehundo_strerror(int32_t error_code) {
 
 const char *onehundo_version_string(void) {
     return "0.1.0";
+}
+
+int32_t onehundo_arena_get_requested_regions(
+    onehundo_context_t *ctx,
+    onehundo_requested_region_t *out,
+    size_t entry_size,
+    uint32_t capacity,
+    uint32_t *out_count
+) {
+    if (!ctx || !out_count) {
+        return ONEHUNDO_ERR_INVALID_ARGUMENT;
+    }
+    posix_poll_acks(ctx);
+    return oh_copy_requested_regions(&ctx->requested_regions, out, entry_size, capacity, out_count);
 }

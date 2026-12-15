@@ -10,6 +10,9 @@
 
 #include "onehundo/onehundo.h"
 
+#include <stdlib.h>
+#include <string.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -89,6 +92,68 @@ static inline uint64_t oh_atomic_u64_fetch_add(volatile uint64_t *ptr, uint64_t 
 #endif
 
 /* ========================================================================= */
+/* Client Config Check (shared by every reference transport)                 */
+/* ========================================================================= */
+
+#define ONEHUNDO_ROM_HASH_MIN_LEN 16U  /* xxhash64 */
+#define ONEHUNDO_ROM_HASH_MAX_LEN 128U /* SHA-512 */
+
+/*
+ * Checks a config passed to onehundo_init. Accepts the full size and the pre-rom_hash size
+ * (ONEHUNDO_CLIENT_CONFIG_SIZE_V0, whose rom_hash reads as NULL). rom_hash, when set, is 16-128
+ * hex digits; with it, canonical_game_id may be NULL or empty (ADR-007). producer_id is always
+ * required. On success *out_rom_hash is the hash or NULL.
+ */
+#if defined(_MSC_VER)
+#define OH_STATIC_INLINE static __inline
+#else
+#define OH_STATIC_INLINE static inline
+#endif
+
+OH_STATIC_INLINE int32_t oh_check_client_config(
+    const onehundo_client_config_t *config,
+    size_t config_size,
+    const char **out_rom_hash
+) {
+    const char *rom_hash = NULL;
+    size_t n = 0U;
+
+    *out_rom_hash = NULL;
+    if (config_size != sizeof(onehundo_client_config_t) &&
+        config_size != ONEHUNDO_CLIENT_CONFIG_SIZE_V0) {
+        return ONEHUNDO_ERR_SIZE_MISMATCH;
+    }
+    if ((size_t)config->struct_size != config_size) {
+        return ONEHUNDO_ERR_SIZE_MISMATCH;
+    }
+    if ((config->api_version >> 16) != ONEHUNDO_API_VERSION_MAJOR) {
+        return ONEHUNDO_ERR_UNSUPPORTED_VERSION;
+    }
+    if (config_size == sizeof(onehundo_client_config_t) &&
+        config->rom_hash && config->rom_hash[0] != '\0') {
+        rom_hash = config->rom_hash;
+        for (n = 0U; rom_hash[n] != '\0'; n++) {
+            char c = rom_hash[n];
+            if (n >= ONEHUNDO_ROM_HASH_MAX_LEN ||
+                !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
+                return ONEHUNDO_ERR_INVALID_ARGUMENT;
+            }
+        }
+        if (n < ONEHUNDO_ROM_HASH_MIN_LEN) {
+            return ONEHUNDO_ERR_INVALID_ARGUMENT;
+        }
+    }
+    if (!config->producer_id || config->producer_id[0] == '\0') {
+        return ONEHUNDO_ERR_INVALID_ARGUMENT;
+    }
+    if (!rom_hash && (!config->canonical_game_id || config->canonical_game_id[0] == '\0')) {
+        return ONEHUNDO_ERR_INVALID_ARGUMENT;
+    }
+    *out_rom_hash = rom_hash;
+    return ONEHUNDO_OK;
+}
+
+/* ========================================================================= */
 /* Arena Ring Configuration                                                  */
 /* ========================================================================= */
 
@@ -96,6 +161,124 @@ static inline uint64_t oh_atomic_u64_fetch_add(volatile uint64_t *ptr, uint64_t 
 #define ONEHUNDO_RING_SLOT_CAPACITY (64U * 1024U)
 #define ONEHUNDO_STUB_EVENT_CAP     1024U
 #define ONEHUNDO_MAX_REGIONS        32U
+
+/* ========================================================================= */
+/* Requested Regions (HELLO_ACK "memory_regions", ADR-007)                   */
+/* ========================================================================= */
+
+typedef struct oh_requested_regions {
+    uint32_t count;
+    struct {
+        uint32_t region_id;
+        uint64_t guest_base_address;
+        uint64_t size_bytes;
+        uint64_t offset_in_payload;
+    } items[ONEHUNDO_MAX_REGIONS];
+} oh_requested_regions_t;
+
+/* Pointer just past `key` inside [begin, end), or NULL. Objects hold no nested braces. */
+OH_STATIC_INLINE const char *oh_find_key(const char *begin, const char *end, const char *key) {
+    const char *p = strstr(begin, key);
+    if (!p || p >= end) {
+        return NULL;
+    }
+    return p + strlen(key);
+}
+
+/*
+ * Parses HELLO_ACK's "memory_regions":[{"region_id":N,"guest_base_address":"0x..",
+ * "size_bytes":N,"offset_in_payload":N},...] (any key order) from a NUL-terminated payload.
+ * No list, or an entry missing a field or with size 0, leaves that entry out; at most
+ * ONEHUNDO_MAX_REGIONS entries are kept.
+ */
+OH_STATIC_INLINE void oh_parse_requested_regions(const char *json, oh_requested_regions_t *out) {
+    const char *p;
+    const char *list_key = "\"memory_regions\":[";
+
+    out->count = 0U;
+    p = strstr(json, list_key);
+    if (!p) {
+        return;
+    }
+    p += strlen(list_key);
+    while (out->count < ONEHUNDO_MAX_REGIONS) {
+        const char *ob = strchr(p, '{');
+        const char *close = strchr(p, ']');
+        const char *oe;
+        const char *v_id;
+        const char *v_base;
+        const char *v_size;
+        const char *v_off;
+        char *num_end = NULL;
+        unsigned long long id;
+        unsigned long long base;
+        unsigned long long size;
+        unsigned long long off;
+
+        if (!ob || (close && close < ob)) {
+            break;
+        }
+        oe = strchr(ob, '}');
+        if (!oe) {
+            break;
+        }
+        v_id = oh_find_key(ob, oe, "\"region_id\":");
+        v_base = oh_find_key(ob, oe, "\"guest_base_address\":\"");
+        v_size = oh_find_key(ob, oe, "\"size_bytes\":");
+        v_off = oh_find_key(ob, oe, "\"offset_in_payload\":");
+        p = oe + 1;
+        if (!v_id || !v_base || !v_size || !v_off) {
+            continue;
+        }
+        id = strtoull(v_id, &num_end, 10);
+        if (num_end == v_id || num_end > oe || id > 0xFFFFFFFFULL) {
+            continue;
+        }
+        base = strtoull(v_base, &num_end, 16);
+        if (num_end == v_base || num_end > oe || *num_end != '"') {
+            continue;
+        }
+        size = strtoull(v_size, &num_end, 10);
+        if (num_end == v_size || num_end > oe || size == 0ULL) {
+            continue;
+        }
+        off = strtoull(v_off, &num_end, 10);
+        if (num_end == v_off || num_end > oe) {
+            continue;
+        }
+        out->items[out->count].region_id = (uint32_t)id;
+        out->items[out->count].guest_base_address = (uint64_t)base;
+        out->items[out->count].size_bytes = (uint64_t)size;
+        out->items[out->count].offset_in_payload = (uint64_t)off;
+        out->count++;
+    }
+}
+
+/* Shared body of onehundo_arena_get_requested_regions once acks are read. */
+OH_STATIC_INLINE int32_t oh_copy_requested_regions(
+    const oh_requested_regions_t *have,
+    onehundo_requested_region_t *out,
+    size_t entry_size,
+    uint32_t capacity,
+    uint32_t *out_count
+) {
+    uint32_t i;
+    if (entry_size != sizeof(onehundo_requested_region_t) || (!out && capacity > 0U)) {
+        return (entry_size != sizeof(onehundo_requested_region_t)) ? ONEHUNDO_ERR_SIZE_MISMATCH
+                                                                   : ONEHUNDO_ERR_INVALID_ARGUMENT;
+    }
+    *out_count = have->count;
+    for (i = 0U; i < have->count && i < capacity; i++) {
+        memset(&out[i], 0, sizeof(out[i]));
+        out[i].struct_size = (uint32_t)sizeof(onehundo_requested_region_t);
+        out[i].api_version = ONEHUNDO_API_VERSION;
+        out[i].region_id = have->items[i].region_id;
+        out[i].guest_base_address = have->items[i].guest_base_address;
+        out[i].size_bytes = have->items[i].size_bytes;
+        out[i].offset_in_payload = have->items[i].offset_in_payload;
+    }
+    return (have->count > capacity) ? ONEHUNDO_ERR_BUFFER_TOO_SMALL : ONEHUNDO_OK;
+}
 
 typedef struct onehundo_arena_slot {
     onehundo_snapshot_slot_header_t header;

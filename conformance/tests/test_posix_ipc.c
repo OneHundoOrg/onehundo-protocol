@@ -35,6 +35,13 @@ typedef struct mock_daemon_args {
     char last_lifecycle_payload[256];
 } mock_daemon_args_t;
 
+/* HELLO_ACK payload the mock daemon answers HELLO with (NULL = no HELLO_ACK), and the regions
+ * run_mock_session_as read back after its event was acked (ADR-007). */
+static const char *g_hello_ack = NULL;
+static onehundo_requested_region_t g_regions[4];
+static uint32_t g_region_count = 0U;
+static int32_t g_region_rc = 0;
+
 static bool read_exact(int fd, void *buf, size_t len) {
     uint8_t *p = (uint8_t *)buf;
     size_t got = 0;
@@ -73,6 +80,17 @@ static void *mock_daemon_thread(void *arg) {
             args->hello_received++;
             if (hdr.payload_length < sizeof(args->last_hello_payload)) {
                 memcpy(args->last_hello_payload, payload, hdr.payload_length + 1U);
+            }
+            if (g_hello_ack) {
+                onehundo_wire_header_t ack;
+                size_t ack_len = strlen(g_hello_ack);
+                memset(&ack, 0, sizeof(ack));
+                ack.magic = ONEHUNDO_WIRE_MAGIC;
+                ack.version = ONEHUNDO_WIRE_VERSION;
+                ack.msg_type = ONEHUNDO_MSG_HELLO_ACK;
+                ack.payload_length = (uint32_t)ack_len;
+                assert(write(client_fd, &ack, sizeof(ack)) == (ssize_t)sizeof(ack));
+                assert(write(client_fd, g_hello_ack, ack_len) == (ssize_t)ack_len);
             }
         } else if (hdr.msg_type == ONEHUNDO_MSG_ARENA_REGISTER) {
             args->arena_reg_received++;
@@ -350,9 +368,16 @@ static void test_xdg_runtime_socket_discovery(void) {
     }
 }
 
-/* One session against a fresh mock daemon: init with `session_id` (NULL = generated), send one
- * event and, when `signal` is non-zero, one lifecycle signal, then shut down. */
-static void run_mock_session(const char *session_id, uint32_t signal, mock_daemon_args_t *out) {
+/* One session against a fresh mock daemon: init with `session_id` (NULL = generated), `game_id`
+ * and `rom_hash` (either may be NULL), send one event and, when `signal` is non-zero, one
+ * lifecycle signal, then shut down. */
+static void run_mock_session_as(
+    const char *game_id,
+    const char *rom_hash,
+    const char *session_id,
+    uint32_t signal,
+    mock_daemon_args_t *out
+) {
     char sock_path[108];
     int listen_fd;
     struct sockaddr_un addr;
@@ -377,7 +402,8 @@ static void run_mock_session(const char *session_id, uint32_t signal, mock_daemo
     assert(pthread_create(&daemon_tid, NULL, mock_daemon_thread, out) == 0);
 
     onehundo_client_config_init(&cfg);
-    cfg.canonical_game_id = "example.port_quickstart";
+    cfg.canonical_game_id = game_id;
+    cfg.rom_hash = rom_hash;
     cfg.producer_id = "port_quickstart_pc";
     cfg.session_id = session_id;
     cfg.ipc_endpoint_path = sock_path;
@@ -399,11 +425,18 @@ static void run_mock_session(const char *session_id, uint32_t signal, mock_daemo
         }
     }
     assert(diag.events_acked == 1U);
+    memset(g_regions, 0, sizeof(g_regions));
+    g_region_rc = onehundo_arena_get_requested_regions(
+        ctx, g_regions, sizeof(g_regions[0]), 4U, &g_region_count);
     onehundo_shutdown(ctx);
     assert(pthread_join(daemon_tid, NULL) == 0);
     close(listen_fd);
     unlink(sock_path);
     assert(out->hello_received == 1U);
+}
+
+static void run_mock_session(const char *session_id, uint32_t signal, mock_daemon_args_t *out) {
+    run_mock_session_as("example.port_quickstart", NULL, session_id, signal, out);
 }
 
 /* Copies the "session_id" value of a JSON payload into out[37]; false if absent or not 36 chars. */
@@ -465,6 +498,58 @@ static void test_null_session_id_generates_fresh_uuid_v4(void) {
     /* An explicit session ID is used as given. */
     run_mock_session("550e8400-e29b-41d4-a716-446655440000", 0U, &explicit_id);
     assert(strstr(explicit_id.last_hello_payload, "\"session_id\":\"550e8400-e29b-41d4-a716-446655440000\"") != NULL);
+}
+
+/* ADR-007: a shared-runtime bridge names the game by ROM hash and may leave canonical_game_id
+ * NULL; HELLO then carries "rom_hash" and an empty game ID. Without rom_hash, HELLO is unchanged. */
+static void test_rom_hash_in_hello(void) {
+    mock_daemon_args_t d;
+    const char *sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    run_mock_session_as(NULL, sha, NULL, 0U, &d);
+    assert(strstr(d.last_hello_payload, "\"canonical_game_id\":\"\"") != NULL);
+    assert(strstr(d.last_hello_payload, "\"rom_hash\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}") != NULL);
+
+    run_mock_session_as("example.port_quickstart", sha, NULL, 0U, &d);
+    assert(strstr(d.last_hello_payload, "\"canonical_game_id\":\"example.port_quickstart\"") != NULL);
+    assert(strstr(d.last_hello_payload, "\"rom_hash\":") != NULL);
+
+    run_mock_session(NULL, 0U, &d);
+    assert(strstr(d.last_hello_payload, "rom_hash") == NULL);
+}
+
+/* ADR-007: the daemon lists the matched pack's memory ranges in HELLO_ACK; the bridge reads them. */
+static void test_requested_regions_from_hello_ack(void) {
+    mock_daemon_args_t d;
+    const char *sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    /* No HELLO_ACK: nothing requested. */
+    g_hello_ack = NULL;
+    run_mock_session_as(NULL, sha, NULL, 0U, &d);
+    assert(g_region_rc == ONEHUNDO_OK && g_region_count == 0U);
+
+    /* serde_json orders keys alphabetically; the parser takes any order. */
+    g_hello_ack =
+        "{\"daemon_version\":\"0.1.0\",\"matched_pack_id\":\"n64.sample\",\"memory_regions\":["
+        "{\"guest_base_address\":\"0x801EF670\",\"offset_in_payload\":0,\"region_id\":0,\"size_bytes\":5120},"
+        "{\"region_id\":1,\"size_bytes\":512,\"offset_in_payload\":5120,\"guest_base_address\":\"0x80400000\"},"
+        "{\"region_id\":2,\"guest_base_address\":\"0x80000000\",\"offset_in_payload\":5632,\"size_bytes\":0},"
+        "{\"region_id\":3,\"guest_base_address\":\"0x803E0000\",\"offset_in_payload\":5632}"
+        "],\"progression_mode\":\"STANDARD\",\"session_id\":\"x\",\"trust_tier\":\"LOCAL\"}";
+    run_mock_session_as(NULL, sha, NULL, 0U, &d);
+    /* size 0 and a missing size are left out */
+    assert(g_region_rc == ONEHUNDO_OK && g_region_count == 2U);
+    assert(g_regions[0].struct_size == sizeof(onehundo_requested_region_t));
+    assert(g_regions[0].region_id == 0U && g_regions[0].guest_base_address == 0x801EF670ULL);
+    assert(g_regions[0].size_bytes == 5120U && g_regions[0].offset_in_payload == 0U);
+    assert(g_regions[1].region_id == 1U && g_regions[1].guest_base_address == 0x80400000ULL);
+    assert(g_regions[1].size_bytes == 512U && g_regions[1].offset_in_payload == 5120U);
+
+    /* A HELLO_ACK without memory_regions (no pack, or not Plane A): nothing requested. */
+    g_hello_ack = "{\"daemon_version\":\"0.1.0\",\"matched_pack_id\":null,\"session_id\":\"x\"}";
+    run_mock_session_as(NULL, sha, NULL, 0U, &d);
+    assert(g_region_rc == ONEHUNDO_OK && g_region_count == 0U);
+    g_hello_ack = NULL;
 }
 
 static void test_cheat_toggle_lifecycle_signal(void) {
@@ -580,6 +665,8 @@ int main(void) {
     test_json_escaping_prevents_injection();
     test_late_daemon_connect_and_reconnect();
     test_null_session_id_generates_fresh_uuid_v4();
+    test_rom_hash_in_hello();
+    test_requested_regions_from_hello_ack();
     test_cheat_toggle_lifecycle_signal();
     printf("POSIX IPC & shm_open test PASSED.\n");
     return 0;
