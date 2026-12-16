@@ -47,14 +47,6 @@ impl JsonValue {
             _ => None,
         }
     }
-
-    pub fn as_f64(&self) -> Option<f64> {
-        match self {
-            JsonValue::Int(n) => Some(*n as f64),
-            JsonValue::Float(f) => Some(*f),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
