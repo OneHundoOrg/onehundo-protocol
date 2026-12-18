@@ -5,12 +5,6 @@ pub const MAX_SINGLE_ENTRY_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_TOTAL_UNCOMPRESSED_BYTES: usize = 256 * 1024 * 1024;
 pub const MAX_COMPRESSION_RATIO: usize = 100;
 
-#[derive(Debug, Clone)]
-pub struct ZipEntry {
-    pub name: String,
-    pub data: Vec<u8>,
-}
-
 fn read_u16_le(buf: &[u8], off: usize) -> Result<u16, String> {
     if off + 2 > buf.len() {
         return Err("truncated ZIP u16 field".into());
