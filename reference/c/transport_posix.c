@@ -213,9 +213,12 @@ static void posix_disconnect(onehundo_context_t *ctx) {
     oh_atomic_u32_store_rel(&ctx->is_connected, 0U);
 }
 
-static int32_t posix_write_all(int fd, const void *buf, size_t len) {
+/* Writes all of buf; *sent_out counts what went out (also on error), so a caller can tell a
+ * frame never started (safe to retry later) from one cut short (the stream is torn). */
+static int32_t posix_write_all(int fd, const void *buf, size_t len, size_t *sent_out) {
     const uint8_t *p = (const uint8_t *)buf;
     size_t sent = 0U;
+    *sent_out = 0U;
     while (sent < len) {
 #ifdef MSG_NOSIGNAL
         ssize_t n = send(fd, p + sent, len - sent, MSG_NOSIGNAL);
@@ -232,6 +235,7 @@ static int32_t posix_write_all(int fd, const void *buf, size_t len) {
             return ONEHUNDO_ERR_TRANSPORT_FAILURE;
         }
         sent += (size_t)n;
+        *sent_out = sent;
     }
     return ONEHUNDO_OK;
 }
@@ -245,6 +249,8 @@ static int32_t posix_send_frame(
 ) {
     onehundo_wire_header_t hdr;
     int32_t rc;
+    size_t hdr_sent = 0U;
+    size_t payload_sent = 0U;
 
     if (!ctx || ctx->sock_fd < 0) {
         return ONEHUNDO_ERR_NOT_CONNECTED;
@@ -257,9 +263,15 @@ static int32_t posix_send_frame(
     hdr.payload_length = payload_len;
     hdr.sequence_number = seq;
 
-    rc = posix_write_all(ctx->sock_fd, &hdr, sizeof(hdr));
+    rc = posix_write_all(ctx->sock_fd, &hdr, sizeof(hdr), &hdr_sent);
     if (rc == ONEHUNDO_OK && payload && payload_len > 0U) {
-        rc = posix_write_all(ctx->sock_fd, payload, payload_len);
+        rc = posix_write_all(ctx->sock_fd, payload, payload_len, &payload_sent);
+    }
+    /* A full socket before the frame's first byte leaves the stream whole (QUEUE_FULL; the caller
+     * queues the frame). Cut short after it, the daemon would read the rest of this frame from the
+     * next one: drop the connection, so the frame is queued and resent whole after reconnecting. */
+    if (rc == ONEHUNDO_ERR_QUEUE_FULL && hdr_sent + payload_sent > 0U) {
+        rc = ONEHUNDO_ERR_TRANSPORT_FAILURE;
     }
     if (rc == ONEHUNDO_ERR_TRANSPORT_FAILURE) {
         posix_disconnect(ctx);
@@ -378,6 +390,13 @@ static bool posix_try_connect_and_hello(onehundo_context_t *ctx, bool force) {
         return false;
     }
 
+    /* Non-blocking before connect: a daemon whose backlog is full must never stall the game
+     * thread; such a connect fails now (EAGAIN) and is retried on the reconnect schedule. */
+    flags = fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) {
+        (void)fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    }
+
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
     posix_safe_strcpy(addr.sun_path, sizeof(addr.sun_path), ctx->socket_path);
@@ -392,10 +411,6 @@ static bool posix_try_connect_and_hello(onehundo_context_t *ctx, bool force) {
         (void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &set, sizeof(set));
     }
 #endif
-    flags = fcntl(fd, F_GETFL, 0);
-    if (flags >= 0) {
-        (void)fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-    }
 
     ctx->sock_fd = fd;
     oh_atomic_u32_store_rel(&ctx->is_connected, 1U);
