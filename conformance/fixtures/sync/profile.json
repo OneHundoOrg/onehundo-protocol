@@ -1,0 +1,61 @@
+{
+  "valid": {
+    "username": "fixture-player",
+    "display_name": "Fixture Player",
+    "recent_unlocks": [
+      {
+        "game_id": "made-up-voyage",
+        "game_title": "Made-up Voyage",
+        "edition_id": "psn-npwr99901_00",
+        "achievement_id": "0",
+        "achievement_title": "Set Sail",
+        "unlocked_at": "2026-12-28T09:15:00Z",
+        "provenance_label": "Verified"
+      },
+      {
+        "game_id": "made-up-voyage",
+        "game_title": "Made-up Voyage",
+        "edition_id": "steam-999010",
+        "achievement_id": "ach_1",
+        "achievement_title": "First Port",
+        "unlocked_at": null,
+        "provenance_label": "Steam"
+      }
+    ]
+  },
+  "invalid": [
+    {
+      "name": "missing recent_unlocks",
+      "value": {
+        "username": "fixture-player",
+        "display_name": "Fixture Player"
+      }
+    },
+    {
+      "name": "unknown top-level property",
+      "value": {
+        "username": "fixture-player",
+        "display_name": "Fixture Player",
+        "recent_unlocks": [],
+        "extra": true
+      }
+    },
+    {
+      "name": "unlock missing provenance_label",
+      "value": {
+        "username": "fixture-player",
+        "display_name": "Fixture Player",
+        "recent_unlocks": [
+          {
+            "game_id": "made-up-voyage",
+            "game_title": "Made-up Voyage",
+            "edition_id": "steam-999010",
+            "achievement_id": "ach_1",
+            "achievement_title": "First Port",
+            "unlocked_at": "2026-12-28"
+          }
+        ]
+      }
+    }
+  ]
+}

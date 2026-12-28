@@ -547,6 +547,20 @@ def check_pack_index() -> None:
     print(f"[OK] Verified {len(cases['invalid']) + 1} pack index fixtures")
 
 
+def check_profile_summary() -> None:
+    """GET /v1/profile (protocol ADR-008): authenticated compact desktop profile read."""
+    spec = yaml.safe_load((ROOT / "schemas" / "sync" / "openapi.yaml").read_text(encoding="utf-8"))
+    op = spec["paths"]["/v1/profile"]["get"]
+    assert op.get("security") != [], "profile endpoint must require bearer auth"
+    components = spec["components"]["schemas"]
+    cases = json.loads((ROOT / "conformance" / "fixtures" / "sync" / "profile.json").read_text(encoding="utf-8"))
+    errs = _openapi_errors(cases["valid"], components["ProfileSummaryResponse"], components)
+    assert not errs, f"valid profile summary rejected: {errs}"
+    for bad in cases["invalid"]:
+        assert _openapi_errors(bad["value"], components["ProfileSummaryResponse"], components), f"accepted invalid profile summary: {bad['name']}"
+    print(f"[OK] Verified {len(cases['invalid']) + 1} profile summary fixtures")
+
+
 SIDECAR_MAX_BYTES = 65_536
 
 
@@ -635,6 +649,7 @@ def main() -> int:
     check_official_keyring()
     check_trust_classification()
     check_pack_index()
+    check_profile_summary()
     check_sidecar_contract()
     check_example_pack()
     print("ALL CONFORMANCE CHECKS PASSED.")

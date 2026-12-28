@@ -218,6 +218,35 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /v1/profile:
+    get:
+      operationId: getProfileSummary
+      summary: Fetch compact signed-in profile summary for the desktop app
+      description: >-
+        Returns the authenticated player's handle, display name, and latest recent unlocks
+        (up to 10) for the desktop Profile view. Private player data: callers must receive
+        Cache-Control: private, no-cache and Vary: Authorization; never place in shared caches.
+      responses:
+        '200':
+          description: Profile summary returned
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileSummaryResponse'
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          description: Missing, invalid, or revoked Bearer token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
 components:
   headers:
     ETag:
@@ -608,6 +637,71 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AchievementProgressionEntry'
+
+    ProfileRecentUnlock:
+      type: object
+      additionalProperties: false
+      required:
+        - game_id
+        - game_title
+        - edition_id
+        - achievement_id
+        - achievement_title
+        - unlocked_at
+        - provenance_label
+      properties:
+        game_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        game_title:
+          type: string
+          minLength: 1
+          maxLength: 256
+        edition_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        achievement_id:
+          type: string
+          minLength: 1
+          maxLength: 180
+        achievement_title:
+          type: string
+          minLength: 1
+          maxLength: 256
+        unlocked_at:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+          description: >-
+            Original unlock date precision (ISO timestamp or YYYY-MM-DD), or null when unknown.
+        provenance_label:
+          type: string
+          minLength: 1
+          maxLength: 64
+
+    ProfileSummaryResponse:
+      type: object
+      additionalProperties: false
+      required: [username, display_name, recent_unlocks]
+      properties:
+        username:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+        display_name:
+          type:
+            - string
+            - 'null'
+          maxLength: 128
+        recent_unlocks:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/ProfileRecentUnlock'
 
     ErrorResponse:
       type: object
