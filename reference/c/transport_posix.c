@@ -198,6 +198,14 @@ static void posix_resolve_socket_path(
         }
     }
 
+    n = snprintf(candidate, sizeof(candidate), "/tmp/onehundo-%lu/onehundo.sock", (unsigned long)geteuid());
+    if (n > 0 && (size_t)n < sizeof(candidate)) {
+        if (stat(candidate, &st) == 0 && S_ISSOCK(st.st_mode) && st.st_uid == geteuid()) {
+            posix_safe_strcpy(dst, dst_cap, candidate);
+            return;
+        }
+    }
+
     posix_safe_strcpy(dst, dst_cap, "/tmp/onehundo.sock");
 }
 
@@ -585,10 +593,38 @@ int32_t onehundo_init(
 
     /* Initialize POSIX shared memory ring for Plane A */
     if (ctx->ingestion_plane == ONEHUNDO_PLANE_MEMORY_ARENA) {
-        snprintf(ctx->shm_name, sizeof(ctx->shm_name), "/onehundo_arena_%ld", (long)getpid());
-        ctx->shm_fd = shm_open(ctx->shm_name, O_CREAT | O_RDWR, 0600);
+        int attempt;
+        for (attempt = 0; attempt < 8; ++attempt) {
+            unsigned char rnd[6];
+            char hex[13];
+            static const char kHex[] = "0123456789abcdef";
+            size_t b;
+            if (!posix_random_bytes(rnd, sizeof(rnd))) {
+                uint64_t fallback = posix_monotonic_ns() ^ ((uint64_t)getpid() << 16) ^ (uint64_t)(uintptr_t)ctx;
+                for (b = 0U; b < sizeof(rnd); ++b) {
+                    rnd[b] = (unsigned char)((fallback >> (b * 8U)) & 0xffU);
+                }
+            }
+            for (b = 0U; b < sizeof(rnd); ++b) {
+                hex[b * 2U] = kHex[(rnd[b] >> 4) & 0x0fU];
+                hex[b * 2U + 1U] = kHex[rnd[b] & 0x0fU];
+            }
+            hex[12] = '\0';
+            /* Keep total length <= 28 bytes (+ NUL) to stay under macOS PSHMNAMLEN (31). */
+            snprintf(ctx->shm_name, sizeof(ctx->shm_name), "/onehundo_arena_%s", hex);
+            ctx->shm_fd = shm_open(ctx->shm_name, O_CREAT | O_EXCL | O_RDWR, 0600);
+            if (ctx->shm_fd >= 0) {
+                break;
+            }
+            if (errno != EEXIST) {
+                ctx->shm_name[0] = '\0';
+                break;
+            }
+        }
         if (ctx->shm_fd >= 0) {
-            if (ftruncate(ctx->shm_fd, (off_t)sizeof(onehundo_arena_shm_layout_t)) == 0) {
+            struct stat st;
+            if (fstat(ctx->shm_fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid() &&
+                ftruncate(ctx->shm_fd, (off_t)sizeof(onehundo_arena_shm_layout_t)) == 0) {
                 void *mapped = mmap(
                     NULL,
                     sizeof(onehundo_arena_shm_layout_t),
@@ -613,6 +649,16 @@ int32_t onehundo_init(
                     }
                 }
             }
+            if (!ctx->owns_shm) {
+                close(ctx->shm_fd);
+                ctx->shm_fd = -1;
+                if (ctx->shm_name[0] != '\0') {
+                    shm_unlink(ctx->shm_name);
+                    ctx->shm_name[0] = '\0';
+                }
+            }
+        } else {
+            ctx->shm_name[0] = '\0';
         }
     }
 
