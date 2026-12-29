@@ -82,7 +82,7 @@ An event is `TRUSTED` only when **all** hold; otherwise it is `SELF_REPORTED`:
 3. the matched pack's verification is `VERIFIED_TRUSTED_KEY`;
 4. the event belongs to a known session with no fair-play violation (save-state load, cheat or debug toggle, excessive `FRAME_GAP`; runtimes report them with `ONEHUNDO_SIGNAL_SAVE_STATE_LOAD`, `ONEHUNDO_SIGNAL_CHEAT_TOGGLE` and `ONEHUNDO_SIGNAL_FRAME_GAP`, `client-and-ipc.md` §5), whatever its `trust_tier`;
 5. `verification_state` is not `REJECTED`;
-6. for a Plane B (`SEMANTIC_EVENT`) event, the matched pack enables `profiles.semantic` and lists the event's `producer_id` in `profiles.semantic.producer_ids` (ADR-005). A pack without that profile, or with it disabled, gives no producer `TRUSTED` Plane B unlocks. The plane decides, not the `evidence_class` a producer claims; Plane A events are unaffected.
+6. for a Plane B (`SEMANTIC_EVENT`) event, the matched pack enables `profiles.semantic` and lists the event's `producer_id` in `profiles.semantic.producer_ids` (ADR-005). A pack without that profile, or with it disabled, gives no producer `TRUSTED` Plane B unlocks. For a Plane A (`MEMORY_ARENA`) event, the matched pack enables `profiles.memory` (`profiles.memory.enabled: true`; ADR-005 amendment, 2026-12-29), so a Plane B-only pack cannot qualify as `TRUSTED` by claiming `MEMORY_ARENA`. The plane decides, not the `evidence_class` a producer claims; Plane A remains exempt from `profiles.semantic.producer_ids`.
 
 Plane C records are always `SELF_REPORTED` (`observation-record.schema.json` allows only that value). Rows journaled before this rule existed have no provenance and are `SELF_REPORTED`.
 

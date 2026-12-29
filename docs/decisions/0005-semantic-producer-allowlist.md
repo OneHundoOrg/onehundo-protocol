@@ -24,3 +24,9 @@ A pack's `profiles.semantic.producer_ids` names the runtimes allowed to report i
 - Client: `daemon/core/trust.rs` takes the plane and producer authorization; provenance carries `ingestion_plane`. Platform: `src/onehundo/trust.ts` and `types.ts` mirror it.
 - Packs that should give Plane A and Plane B unlocks need no change. A Plane A producer is never checked against `producer_ids`.
 - As with ADR-003, a modified daemon can still claim any plane. `TRUSTED` attests the pack's publisher and the declared evidence path, not the daemon binary (`COMPETITIVE` lane).
+
+## Amendment (2026-12-29): Plane A requires `profiles.memory.enabled`
+
+Under the original ADR-005 wording, Plane A (`MEMORY_ARENA`) bypassed rule 6 entirely. A Plane B-only pack signed by a trusted key therefore accepted a forged `ingestion_plane: "MEMORY_ARENA"` claim as `TRUSTED` even though the pack never opted into memory evaluation.
+
+Rule 6 now also requires a Plane A (`MEMORY_ARENA`) event's matched pack to have `profiles.memory.enabled: true`. Plane A remains exempt from `profiles.semantic.producer_ids`. Conformance adds `pack_memory` to `classification-cases.json` (`plane_a_memory_disabled` and `plane_a_no_memory_profile`, 30 cases total). `onehundo-platform` enforced this first (`src/onehundo/trust.ts::memoryProfileAllowed`, security audit F-01); protocol and client mirror it here.

@@ -66,6 +66,9 @@
         "producer_ids": [
           "conformance_port"
         ]
+      },
+      "pack_memory": {
+        "enabled": true
       }
     },
     {
@@ -311,6 +314,9 @@
         "producer_ids": [
           "conformance_port"
         ]
+      },
+      "pack_memory": {
+        "enabled": true
       }
     },
     {
@@ -720,7 +726,7 @@
     },
     {
       "name": "plane_a_unlisted_producer_on_semantic_pack",
-      "note": "ADR-005: Plane A (MEMORY_ARENA) is unaffected by the semantic allowlist.",
+      "note": "ADR-005: Plane A (MEMORY_ARENA) is unaffected by the semantic allowlist when profiles.memory is enabled.",
       "event_kind": "UNLOCK_REQUEST",
       "evidence_class": "RUNTIME_OBSERVED",
       "verification_state": "UNVERIFIED",
@@ -747,9 +753,85 @@
           "conformance_port"
         ]
       },
+      "pack_memory": {
+        "enabled": true
+      },
       "expected": {
         "daemon": "TRUSTED",
         "platform": "TRUSTED"
+      }
+    },
+    {
+      "name": "plane_a_memory_disabled",
+      "note": "ADR-005 amendment (2026-12-29): Plane A requires profiles.memory.enabled to be true.",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "RUNTIME_OBSERVED",
+      "verification_state": "UNVERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "MEMORY_ARENA"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY"
+      },
+      "producer_id": "memory_bridge",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "pack_memory": {
+        "enabled": false
+      },
+      "expected": {
+        "daemon": "SELF_REPORTED",
+        "platform": "SELF_REPORTED"
+      }
+    },
+    {
+      "name": "plane_a_no_memory_profile",
+      "note": "ADR-005 amendment (2026-12-29): a Plane B-only pack without profiles.memory cannot earn TRUSTED via MEMORY_ARENA.",
+      "event_kind": "UNLOCK_REQUEST",
+      "evidence_class": "RUNTIME_OBSERVED",
+      "verification_state": "UNVERIFIED",
+      "provenance": {
+        "source_kind": "LIVE_RUNTIME",
+        "pack_id": "conformance.signed.sample",
+        "pack_version": "1.0.0",
+        "pack_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "pack_key_id": "onehundo-conformance-rfc8032-test1",
+        "pack_key_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ingestion_plane": "MEMORY_ARENA"
+      },
+      "session_fair_play_clean": true,
+      "platform": {
+        "acceptance_status": "ACCEPTED",
+        "registered_pack_matches": true,
+        "pack_verification": "VERIFIED_TRUSTED_KEY",
+        "claimed": "TRUSTED"
+      },
+      "producer_id": "memory_bridge",
+      "pack_semantic": {
+        "enabled": true,
+        "producer_ids": [
+          "conformance_port"
+        ]
+      },
+      "pack_memory": null,
+      "expected": {
+        "daemon": "SELF_REPORTED",
+        "platform": "SELF_REPORTED"
       }
     },
     {
