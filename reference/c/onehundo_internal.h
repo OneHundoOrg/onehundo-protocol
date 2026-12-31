@@ -66,6 +66,15 @@ static __inline bool oh_atomic_u32_cas(volatile uint32_t *ptr, uint32_t *expecte
     *expected = (uint32_t)prev;
     return false;
 }
+static __inline uint64_t oh_atomic_u64_load_acq(const volatile uint64_t *ptr) {
+    return (uint64_t)_InterlockedCompareExchange64((volatile __int64 *)ptr, 0, 0);
+}
+static __inline void oh_atomic_u64_store_rel(volatile uint64_t *ptr, uint64_t val) {
+    (void)_InterlockedExchange64((volatile __int64 *)ptr, (__int64)val);
+}
+static __inline uint64_t oh_atomic_u64_fetch_add(volatile uint64_t *ptr, uint64_t delta) {
+    return (uint64_t)_InterlockedExchangeAdd64((volatile __int64 *)ptr, (__int64)delta);
+}
 #elif defined(__GNUC__) || defined(__clang__)
 static inline uint32_t oh_atomic_u32_load_acq(const volatile uint32_t *ptr) {
     return __atomic_load_n(ptr, __ATOMIC_ACQUIRE);

@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 /* RtlGenRandom (advapi32 SystemFunction036): the OS CSPRNG, linked by default by MSVC and MinGW.
  * Declared here as libsodium does, because <ntsecapi.h> clashes with WIN32_LEAN_AND_MEAN. */
@@ -189,7 +190,7 @@ static int win32_build_arena_register_json(
     if (!oh_json_escape_str(esc_shm, sizeof(esc_shm), ctx->shm_name)) {
         return -1;
     }
-    len = _snprintf(
+    len = snprintf(
         out,
         out_cap,
         "{\"shm_name\":\"%s\",\"region_id\":%u,\"guest_base_address\":\"0x%llx\",\"size_bytes\":%llu,\"endianness\":%u}",
@@ -267,7 +268,7 @@ static bool win32_try_connect_and_hello(onehundo_context_t *ctx, bool force) {
     if (oh_json_escape_str(esc_game, sizeof(esc_game), ctx->canonical_game_id) &&
         oh_json_escape_str(esc_prod, sizeof(esc_prod), ctx->producer_id) &&
         oh_json_escape_str(esc_sess, sizeof(esc_sess), ctx->session_id)) {
-        hello_len = _snprintf(
+        hello_len = snprintf(
             hello_json,
             sizeof(hello_json),
             "{\"canonical_game_id\":\"%s\",\"producer_id\":\"%s\",\"session_id\":\"%s\",\"plane\":%u,\"progression_mode\":%u,\"trust_tier\":%u%s%s%s}",
@@ -456,14 +457,14 @@ int32_t onehundo_init(
 
     if (ctx->ingestion_plane == ONEHUNDO_PLANE_MEMORY_ARENA) {
         DWORD pid = GetCurrentProcessId();
-        (void)_snprintf(
+        (void)snprintf(
             ctx->shm_name,
             sizeof(ctx->shm_name),
             "Local\\onehundo_arena_%lu",
             (unsigned long)pid
         );
         ctx->shm_name[sizeof(ctx->shm_name) - 1U] = '\0';
-        _snwprintf(
+        swprintf(
             ctx->shm_name_w,
             sizeof(ctx->shm_name_w) / sizeof(ctx->shm_name_w[0]),
             L"Local\\onehundo_arena_%lu",
@@ -559,7 +560,7 @@ static int32_t win32_emit_event(
     InterlockedIncrement64((volatile LONG64 *)&ctx->events_emitted);
 
     if (str_val) {
-        len = _snprintf(
+        len = snprintf(
             payload,
             sizeof(payload),
             "{\"event_type\":\"%s\",\"canonical_game_id\":\"%s\",\"producer_id\":\"%s\","
@@ -573,7 +574,7 @@ static int32_t win32_emit_event(
             esc_str
         );
     } else {
-        len = _snprintf(
+        len = snprintf(
             payload,
             sizeof(payload),
             "{\"event_type\":\"%s\",\"canonical_game_id\":\"%s\",\"producer_id\":\"%s\","
@@ -734,7 +735,7 @@ int32_t onehundo_emit_lifecycle_signal(onehundo_context_t *ctx, uint32_t signal,
         InterlockedAdd64((volatile LONG64 *)&ctx->frame_gaps_recorded, (LONG64)(frame_gap_count ? frame_gap_count : 1U));
     }
     /* CHEAT_TOGGLE also sets "cheat_toggle": daemons from before the signal existed act on it. */
-    len = _snprintf(
+    len = snprintf(
         payload,
         sizeof(payload),
         "{\"signal\":%u,\"frame_gap_count\":%u%s}",
